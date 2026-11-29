@@ -1,0 +1,125 @@
+import SwiftData
+import SwiftUI
+
+/// The home screen: every post, newest first, grouped by day, with the composer one tap away.
+struct TimelineView: View {
+    @Environment(\.modelContext) private var context
+    @Query(filter: Post.visiblePredicate, sort: \Post.createdAt, order: .reverse) private var posts: [Post]
+    @State private var undoDelete = UndoDelete()
+    @State private var composing = false
+
+    var body: some View {
+        NavigationStack {
+            Group {
+                if posts.isEmpty {
+                    ContentUnavailableView(
+                        "Nothing captured yet",
+                        systemImage: "bubble.left.and.text.bubble.right",
+                        description: Text("Tap the bar below to post your first thought.")
+                    )
+                } else {
+                    list
+                }
+            }
+            .navigationTitle("Inner Feed")
+            .navigationDestination(for: Post.self) { PostDetailView(post: $0) }
+            .safeAreaInset(edge: .bottom) { bottomBar }
+            .sheet(isPresented: $composing) { ComposerView() }
+        }
+        .environment(undoDelete)
+        .task { try? Post.sweepDeletions(now: .now, in: context) }
+    }
+
+    private var list: some View {
+        List {
+            ForEach(TimelineDay.group(posts)) { day in
+                Section(Self.title(for: day.day)) {
+                    ForEach(day.posts) { post in
+                        NavigationLink(value: post) { PostRow(post: post) }
+                            .swipeActions(edge: .leading) { starButton(post).tint(.yellow) }
+                            .swipeActions(edge: .trailing) { deleteButton(post) }
+                            .contextMenu {
+                                Picker("Type", selection: kindBinding(post)) {
+                                    ForEach(PostKind.allCases) { Label($0.label, systemImage: $0.symbol).tag($0) }
+                                }
+                                starButton(post)
+                                deleteButton(post)
+                            }
+                    }
+                }
+            }
+        }
+        .listStyle(.plain)
+        .animation(.default, value: posts.map(\.id))
+    }
+
+    private var bottomBar: some View {
+        VStack(spacing: 10) {
+            if undoDelete.pending != nil {
+                HStack {
+                    Text("Post deleted")
+                    Spacer()
+                    Button("Undo") {
+                        withAnimation { undoDelete.undo(in: context) }
+                    }
+                    .fontWeight(.semibold)
+                }
+                .padding(.horizontal, 18)
+                .padding(.vertical, 12)
+                .background(.regularMaterial, in: .capsule)
+                .transition(.move(edge: .bottom).combined(with: .opacity))
+            }
+            Button {
+                composing = true
+            } label: {
+                HStack(spacing: 10) {
+                    Image(systemName: "square.and.pencil")
+                    Text("What's on your mind?")
+                    Spacer()
+                }
+                .font(.body)
+                .foregroundStyle(.secondary)
+                .padding(.horizontal, 18)
+                .padding(.vertical, 14)
+                .contentShape(.capsule)
+            }
+            .buttonStyle(.plain)
+            .glassEffect(.regular.interactive(), in: .capsule)
+            .accessibilityLabel("New post")
+        }
+        .padding(.horizontal)
+        .padding(.bottom, 8)
+        .animation(.snappy, value: undoDelete.pending != nil)
+    }
+
+    private func starButton(_ post: Post) -> some View {
+        Button {
+            try? post.setStarred(!post.isStarred, now: .now, in: context)
+        } label: {
+            Label(post.isStarred ? "Unstar" : "Star", systemImage: post.isStarred ? "star.slash" : "star")
+        }
+    }
+
+    private func deleteButton(_ post: Post) -> some View {
+        Button(role: .destructive) {
+            withAnimation { undoDelete.delete(post, in: context) }
+        } label: {
+            Label("Delete", systemImage: "trash")
+        }
+    }
+
+    private func kindBinding(_ post: Post) -> Binding<PostKind> {
+        Binding(get: { post.kind }, set: { try? post.setKind($0, now: .now, in: context) })
+    }
+
+    static func title(for day: Date, calendar: Calendar = .current) -> String {
+        if calendar.isDateInToday(day) { return "Today" }
+        if calendar.isDateInYesterday(day) { return "Yesterday" }
+        return day.formatted(.dateTime.weekday(.wide).day().month(.wide))
+    }
+}
+
+#Preview {
+    TimelineView()
+        .modelContainer(try! InnerFeedStore.container(inMemory: true))
+}

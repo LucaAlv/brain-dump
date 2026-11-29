@@ -40,8 +40,8 @@ struct PostDetailView: View {
 
                 VStack(alignment: .leading, spacing: 4) {
                     Text("Posted \(post.createdAt.formatted(date: .complete, time: .shortened))")
-                    if post.history.contains(where: { $0.kind == .edited }) {
-                        Text("Edited \(post.updatedAt.formatted(date: .abbreviated, time: .shortened))")
+                    if let edited = post.lastEditedAt {
+                        Text("Edited \(edited.formatted(date: .abbreviated, time: .shortened))")
                     }
                 }
                 .font(.footnote)

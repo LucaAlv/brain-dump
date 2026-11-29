@@ -40,6 +40,11 @@ final class Post {
     var history: [PostEvent] {
         (events ?? []).sorted { $0.date < $1.date }
     }
+
+    /// When the text was last changed, or nil if it never was. Unlike `updatedAt`, starring and retyping don't count.
+    var lastEditedAt: Date? {
+        history.last { $0.kind == .edited }?.date
+    }
 }
 
 extension Post {

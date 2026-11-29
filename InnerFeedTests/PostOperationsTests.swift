@@ -63,6 +63,20 @@ struct PostOperationsTests {
         #expect(post.history.map(\.kind) == [.created])
     }
 
+    @Test func lastEditedAtIsTheTimeOfTheLastTextEditNotOfStarOrTypeChanges() throws {
+        let post = try #require(try Post.create(text: "First wording", now: now, in: context))
+        #expect(post.lastEditedAt == nil)
+
+        try post.setStarred(true, now: now.addingTimeInterval(60), in: context)
+        #expect(post.lastEditedAt == nil)
+
+        let edited = now.addingTimeInterval(120)
+        try post.edit(text: "Second wording", now: edited, in: context)
+        try post.setKind(.idea, now: now.addingTimeInterval(180), in: context)
+        try post.setStarred(false, now: now.addingTimeInterval(240), in: context)
+        #expect(post.lastEditedAt == edited)
+    }
+
     @Test func editCannotEmptyAPostThatHasNoPhotos() throws {
         let post = try #require(try Post.create(text: "Keep me", now: now, in: context))
         try post.edit(text: " \n", now: now.addingTimeInterval(60), in: context)

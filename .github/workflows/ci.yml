@@ -4,6 +4,8 @@ on:
   pull_request:
   push:
     branches: [main]
+  # Lets a run be started by hand (`gh workflow run CI`), e.g. after GitHub fails to start one.
+  workflow_dispatch:
 
 # A new push to the same PR or branch cancels the run it replaces, so superseded runs
 # don't burn macOS minutes.

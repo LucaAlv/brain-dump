@@ -6,7 +6,10 @@ struct TimelineView: View {
     @Environment(\.modelContext) private var context
     @Query(filter: Post.visiblePredicate, sort: \Post.createdAt, order: .reverse) private var posts: [Post]
     @State private var undoDelete = UndoDelete()
-    @State private var composing = false
+    @Environment(ComposerRouter.self) private var router
+    @Environment(\.appearsActive) private var appearsActive
+    /// This window's id, so a compose request opens the composer here and not in every window.
+    @State private var window = UUID()
 
     var body: some View {
         NavigationStack {
@@ -24,9 +27,17 @@ struct TimelineView: View {
             .navigationTitle("Inner Feed")
             .navigationDestination(for: Post.self) { PostDetailView(post: $0) }
             .safeAreaInset(edge: .bottom) { bottomBar }
-            .sheet(isPresented: $composing) { ComposerView() }
+            .sheet(isPresented: composing) { ComposerView(window: window) }
         }
         .environment(undoDelete)
+        .onOpenURL { router.handle($0, in: window) }
+        .onAppear { router.windowBecameActive(window) }
+        .onChange(of: appearsActive) { _, active in
+            if active { router.windowBecameActive(window) }
+        }
+        .onDisappear { router.windowClosed(window) }
+        // Runs after the sheet has seen the flag change, so a retried open reaches it as a new `true`.
+        .onChange(of: router.isComposing(in: window)) { router.retryPendingOpen() }
         .task { try? Post.sweepDeletions(now: .now, in: context) }
     }
 
@@ -70,7 +81,7 @@ struct TimelineView: View {
                 .transition(.move(edge: .bottom).combined(with: .opacity))
             }
             Button {
-                composing = true
+                router.openComposer(in: window)
             } label: {
                 HStack(spacing: 10) {
                     Image(systemName: "square.and.pencil")
@@ -90,6 +101,13 @@ struct TimelineView: View {
         .padding(.horizontal)
         .padding(.bottom, 8)
         .animation(.snappy, value: undoDelete.pending != nil)
+    }
+
+    private var composing: Binding<Bool> {
+        Binding(
+            get: { router.isComposing(in: window) },
+            set: { if !$0 { router.composerDismissed(in: window) } }
+        )
     }
 
     private func starButton(_ post: Post) -> some View {
@@ -121,5 +139,6 @@ struct TimelineView: View {
 
 #Preview {
     TimelineView()
+        .environment(ComposerRouter())
         .modelContainer(try! InnerFeedStore.inMemoryContainer())
 }

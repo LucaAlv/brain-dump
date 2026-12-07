@@ -9,6 +9,10 @@ enum InnerFeedStore {
     /// platforms (macOS has accepted it since 2025).
     static let appGroupID = "group.de.lucaveh.InnerFeed"
 
+    /// The app's one load of the store, started by whichever needs it first: a window or the Siri intent.
+    /// Shared so two windows, or a window and an intent, can't run the store move twice.
+    static let loading = Task { try await load() }
+
     /// Opens the store in the App Group container off the main thread, moving M1's store there from the
     /// app's own container on the first launch after updating. Without access to the App Group, opens the
     /// store where M1 kept it, so a signing problem can't lock the user out of their posts.

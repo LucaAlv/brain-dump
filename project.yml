@@ -22,6 +22,14 @@ targets:
     supportedDestinations: [iOS, macOS]
     sources:
       - path: InnerFeed
+    info:
+      path: InnerFeed/Info.plist
+      properties:
+        CFBundleURLTypes:
+          - CFBundleURLName: de.lucaveh.InnerFeed.compose
+            CFBundleURLSchemes: [innerfeed]
+        CFBundleShortVersionString: $(MARKETING_VERSION)
+        CFBundleVersion: $(CURRENT_PROJECT_VERSION)
     # The store lives in the App Group container so extensions can share it. The `group.` identifier
     # works for both the iPhone and the Mac app.
     entitlements:

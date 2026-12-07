@@ -7,6 +7,7 @@ import SwiftUI
 struct ComposerView: View {
     @Environment(\.modelContext) private var context
     @Environment(\.dismiss) private var dismiss
+    @Environment(ComposerRouter.self) private var router
     @AppStorage("composerDraft") private var draft = ""
     @State private var kind = PostKind.untyped
     @State private var isStarred = false
@@ -55,6 +56,8 @@ struct ComposerView: View {
                 Task { await load(items) }
             }
             .task { focused = true }
+            // A compose request while the sheet is up (say, from the lock screen) brings the keyboard back.
+            .onChange(of: router.requests) { focused = true }
         }
     }
 

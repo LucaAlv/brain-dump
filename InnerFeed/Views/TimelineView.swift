@@ -6,7 +6,7 @@ struct TimelineView: View {
     @Environment(\.modelContext) private var context
     @Query(filter: Post.visiblePredicate, sort: \Post.createdAt, order: .reverse) private var posts: [Post]
     @State private var undoDelete = UndoDelete()
-    @State private var composing = false
+    @Environment(ComposerRouter.self) private var router
 
     var body: some View {
         NavigationStack {
@@ -24,7 +24,7 @@ struct TimelineView: View {
             .navigationTitle("Inner Feed")
             .navigationDestination(for: Post.self) { PostDetailView(post: $0) }
             .safeAreaInset(edge: .bottom) { bottomBar }
-            .sheet(isPresented: $composing) { ComposerView() }
+            .sheet(isPresented: Bindable(router).isComposing) { ComposerView() }
         }
         .environment(undoDelete)
         .task { try? Post.sweepDeletions(now: .now, in: context) }
@@ -70,7 +70,7 @@ struct TimelineView: View {
                 .transition(.move(edge: .bottom).combined(with: .opacity))
             }
             Button {
-                composing = true
+                router.openComposer()
             } label: {
                 HStack(spacing: 10) {
                     Image(systemName: "square.and.pencil")
@@ -121,5 +121,6 @@ struct TimelineView: View {
 
 #Preview {
     TimelineView()
+        .environment(ComposerRouter())
         .modelContainer(try! InnerFeedStore.container(inMemory: true))
 }

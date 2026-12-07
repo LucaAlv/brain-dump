@@ -6,7 +6,9 @@ import OSLog
 ///
 /// The old store is closed at launch, so its files are copied as they are: the store, its `-wal` and
 /// `-shm`, and the `.<name>_SUPPORT` folder that holds the photos stored outside the database.
-struct StoreMove {
+///
+/// Nonisolated so the move, which copies and compares every photo, runs off the main thread.
+nonisolated struct StoreMove {
     enum Failure: Error, Equatable {
         /// A staged copy didn't match the old file it was copied from. Nothing was committed.
         case copyDiffers(item: String)
@@ -62,6 +64,22 @@ struct StoreMove {
 
     private var existingOldItems: [URL] { oldItems.filter { exists($0) } }
 
+    /// Opens the store off the main thread, so a long move can't hold up the launch. With an App Group,
+    /// runs the move into `newDirectory`. Without one, opens (or creates) the store at `oldStore`, where
+    /// M1 kept it; a later launch that has the group moves it then.
+    @concurrent static func openInBackground<Store: Sendable>(
+        oldStore: URL, newDirectory: URL?, open: @Sendable (URL) throws -> Store
+    ) async throws -> Store {
+        guard let newDirectory else {
+            logger.error("No App Group container, so the store was opened in the app's own container")
+            try FileManager.default.createDirectory(
+                at: oldStore.deletingLastPathComponent(), withIntermediateDirectories: true
+            )
+            return try open(oldStore)
+        }
+        return try StoreMove(oldStore: oldStore, newDirectory: newDirectory).run(open: open)
+    }
+
     /// Opens the store in the group, moving it there first if it is still in the app's own container.
     ///
     /// - `newDirectory` has a move record: open it, then remove the old store if it is the one that was
@@ -70,9 +88,11 @@ struct StoreMove {
     /// - No old store: a fresh install, or moved long ago. Open (or create) the store in the group.
     /// - Old store, and a group store without a move record: something else created the group store.
     ///   Open it and keep the old store.
-    /// - Otherwise move: copy into `staging`, compare every file byte for byte, write the move record,
-    ///   rename `staging` to `newDirectory` in one step, open the moved store, then remove the old files,
-    ///   the store file last. The old store is only removed once the copy matched and the moved store opened.
+    /// - Otherwise move: copy into `staging`, compare every file byte for byte, write the move record, sync
+    ///   it all to disk, rename `staging` to `newDirectory` in one step, open the moved store, then remove
+    ///   the old files, the store file last. The old store is only removed once the copy matched and the
+    ///   moved store opened. If the moved store doesn't open, the move is rolled back and the old store
+    ///   opened instead; the next launch tries again.
     func run<Store>(open: (URL) throws -> Store) throws -> Store {
         if exists(moveRecord) {
             let store = try open(newStore)
@@ -97,10 +117,25 @@ struct StoreMove {
         }
         try stage()
         try commit()
-        let store = try open(newStore)
+        let store: Store
+        do {
+            store = try open(newStore)
+        } catch {
+            // Undo the move rather than leave a committed store that every later launch fails to open.
+            logger.error("Rolled back the move because the moved store didn't open: \(error.localizedDescription, privacy: .public)")
+            try rollBack()
+            return try open(oldStore)
+        }
         logger.notice("Moved the store into the App Group container")
         removeOldStoreLoggingFailure()
         return store
+    }
+
+    /// Undoes a commit by renaming `newDirectory` back to `staging`, which the next move replaces.
+    private func rollBack() throws {
+        guard rename(newDirectory.path, staging.path) == 0 else { throw currentPOSIXError() }
+        try sync(staging.deletingLastPathComponent(), full: true)
+        try? FileManager.default.removeItem(at: staging)
     }
 
     /// Once the moved store is open, a failed removal must not stop the app: the next launch retries it.
@@ -133,10 +168,21 @@ struct StoreMove {
         }
         try JSONEncoder().encode(currentRecord())
             .write(to: staging.appending(path: moveRecord.lastPathComponent))
+        // The old store is removed right after this, so the copy has to be on the disk before the rename
+        // commits it, and the rename before the removal.
+        try syncStaging()
         // Both directories share a parent, so the rename is atomic.
-        guard rename(staging.path, newDirectory.path) == 0 else {
-            throw POSIXError(POSIXErrorCode(rawValue: errno) ?? .EIO)
+        guard rename(staging.path, newDirectory.path) == 0 else { throw currentPOSIXError() }
+        try sync(newDirectory.deletingLastPathComponent(), full: true)
+    }
+
+    /// Syncs every staged file and folder, then the drive's cache once for all of them.
+    private func syncStaging() throws {
+        let items = FileManager.default.enumerator(at: staging, includingPropertiesForKeys: nil)?.allObjects ?? []
+        for case let item as URL in items {
+            try sync(item, full: false)
         }
+        try sync(staging, full: true)
     }
 
     /// Deletes the old store's files, the store file last.
@@ -174,7 +220,20 @@ struct StoreMove {
         return Record(created: created.timeIntervalSinceReferenceDate, files: files)
     }
 
+    /// Forces `url`'s data, or a directory's list of entries, out to the drive. `full` also makes the drive
+    /// write out its cache (`F_FULLFSYNC`), which covers everything synced before it.
+    private func sync(_ url: URL, full: Bool) throws {
+        let descriptor = Darwin.open(url.path, O_RDONLY)
+        guard descriptor >= 0 else { throw currentPOSIXError() }
+        defer { close(descriptor) }
+        // Not every file system supports F_FULLFSYNC; plain fsync is the best those offer.
+        if full, fcntl(descriptor, F_FULLFSYNC) == 0 { return }
+        guard fsync(descriptor) == 0 else { throw currentPOSIXError() }
+    }
+
+    private func currentPOSIXError() -> POSIXError { POSIXError(POSIXErrorCode(rawValue: errno) ?? .EIO) }
+
     private func exists(_ url: URL) -> Bool { FileManager.default.fileExists(atPath: url.path) }
 }
 
-private let logger = Logger(subsystem: "de.lucaveh.InnerFeed", category: "store")
+nonisolated private let logger = Logger(subsystem: "de.lucaveh.InnerFeed", category: "store")

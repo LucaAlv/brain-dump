@@ -121,5 +121,5 @@ struct TimelineView: View {
 
 #Preview {
     TimelineView()
-        .modelContainer(try! InnerFeedStore.container(inMemory: true))
+        .modelContainer(try! InnerFeedStore.inMemoryContainer())
 }

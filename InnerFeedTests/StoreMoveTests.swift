@@ -164,13 +164,33 @@ final class StoreMoveTests {
         #expect(try contents(of: old).isEmpty)
     }
 
-    @Test func theOldStoreIsKeptUntilTheMovedStoreOpens() throws {
+    @Test func aMovedStoreThatWontOpenIsRolledBackAndTheOldStoreOpened() throws {
+        struct OpenFailed: Error {}
+        let seeded = try seedOldStore()
+        let newStore = move.newStore
+
+        let opened = try move.run { url in
+            if url == newStore { throw OpenFailed() }
+            return try PostSnapshot.all(in: InnerFeedStore.container(at: url))
+        }
+        #expect(opened == seeded)
+        #expect(!exists(newDirectory))
+        #expect(!exists(staging))
+        #expect(exists(old.appending(path: "InnerFeed.store")))
+
+        // The next launch tries the move again.
+        #expect(try launch() == seeded)
+        #expect(exists(moveRecord))
+        #expect(try contents(of: old).isEmpty)
+    }
+
+    @Test func aMoveThatCantOpenEitherStoreThrowsAndKeepsTheOldStore() throws {
         struct OpenFailed: Error {}
         let seeded = try seedOldStore()
         let original = try copyOfOld()
 
         #expect(throws: OpenFailed.self) { try self.move.run { (_: URL) -> Int in throw OpenFailed() } }
-        #expect(exists(moveRecord))
+        #expect(!exists(newDirectory))
         #expect(oldIsUnchanged(since: original))
 
         #expect(try launch() == seeded)
@@ -259,6 +279,37 @@ final class StoreMoveTests {
         #expect(try launch().map(\.text) == ["Shared from Photos"])
         #expect(!exists(moveRecord))
         #expect(oldIsUnchanged(since: original))
+    }
+
+    // MARK: opening at launch
+
+    /// Opens the store as the app's launch does, with `newDirectory` standing in for the App Group, and
+    /// returns every post in it.
+    func launchInBackground(group newDirectory: URL?) async throws -> [PostSnapshot] {
+        let container = try await StoreMove.openInBackground(
+            oldStore: old.appending(path: "InnerFeed.store"), newDirectory: newDirectory
+        ) { try InnerFeedStore.container(at: $0) }
+        return try PostSnapshot.all(in: container)
+    }
+
+    @Test func theStoreOpensOffTheMainThread() async throws {
+        let openedOnMainThread = try await StoreMove.openInBackground(
+            oldStore: old.appending(path: "InnerFeed.store"), newDirectory: newDirectory
+        ) { _ in Thread.isMainThread }
+        #expect(!openedOnMainThread)
+    }
+
+    @Test func withoutTheAppGroupTheOldStoreOpensWhereItIs() async throws {
+        let seeded = try seedOldStore()
+
+        #expect(try await launchInBackground(group: nil) == seeded)
+        #expect(!exists(root.appending(path: "group")))
+        #expect(exists(old.appending(path: "InnerFeed.store")))
+
+        // Once the App Group is there, the next launch moves the store.
+        #expect(try await launchInBackground(group: newDirectory) == seeded)
+        #expect(exists(moveRecord))
+        #expect(try contents(of: old).isEmpty)
     }
 
     // MARK: fresh install

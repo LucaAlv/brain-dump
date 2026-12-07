@@ -1,0 +1,47 @@
+name: CI
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+# A new push to the same PR or branch cancels the run it replaces, so superseded runs
+# don't burn macOS minutes.
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    name: Build and test
+    # The only hosted image with Xcode 27; the macos-26 images stop at Xcode 26.6.
+    runs-on: xcode-27
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7
+
+      # Match the Xcode used locally. Bump this together with your own Xcode.
+      - name: Select Xcode
+        run: sudo xcode-select -s /Applications/Xcode_27.2.app
+
+      - name: Install XcodeGen
+        run: brew install xcodegen
+
+      # Same command as "Build and test" in CLAUDE.md: macOS destination, no signing.
+      - name: Build and test
+        run: |
+          R="$RUNNER_TEMP/tests.xcresult"
+          xcodegen generate --quiet &&
+          xcodebuild test -scheme InnerFeed -destination 'platform=macOS,arch=arm64' -quiet -resultBundlePath "$R" CODE_SIGNING_ALLOWED=NO ||
+          { xcrun xcresulttool get test-results summary --path "$R"; false; }
+
+      - name: Upload test results
+        if: failure()
+        uses: actions/upload-artifact@v7
+        with:
+          name: tests.xcresult
+          path: ${{ runner.temp }}/tests.xcresult
+          retention-days: 7

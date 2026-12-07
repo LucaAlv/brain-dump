@@ -22,7 +22,6 @@ struct InnerFeedApp: App {
         WindowGroup {
             TimelineView()
                 .environment(ComposerRouter.shared)
-                .onOpenURL { ComposerRouter.shared.handle($0) }
         }
         .modelContainer(container)
     }

@@ -8,6 +8,8 @@ struct ComposerView: View {
     @Environment(\.modelContext) private var context
     @Environment(\.dismiss) private var dismiss
     @Environment(ComposerRouter.self) private var router
+    /// The window this composer belongs to, for the router.
+    let window: UUID
     @AppStorage("composerDraft") private var draft = ""
     @State private var kind = PostKind.untyped
     @State private var isStarred = false
@@ -57,7 +59,11 @@ struct ComposerView: View {
             }
             .task { focused = true }
             // A compose request while the sheet is up (say, from the lock screen) brings the keyboard back.
-            .onChange(of: router.requests) { focused = true }
+            .onChange(of: router.lastRequest) { _, request in
+                if request?.window == window { focused = true }
+            }
+            .onAppear { router.composerAppeared(in: window) }
+            .onDisappear { router.composerDisappeared(in: window) }
         }
     }
 

@@ -25,20 +25,39 @@ struct StoreMove {
     }
 
     /// Written into the staged copy before the commit, so it exists exactly when the moved store does.
-    /// Holds the old store file's creation date, to tell the moved store from one created there later.
+    /// Holds a `Record` of the old store, to tell the moved store from one created or written there later.
     var moveRecord: URL { newDirectory.appending(path: "moved-from-app-container") }
 
-    /// The old store's files, removed in this order. The store file goes last, so an interrupted removal
-    /// still shows which store the leftovers belong to.
-    private var oldItems: [URL] {
+    /// What the old store looked like when it was moved.
+    struct Record: Codable, Equatable {
+        struct File: Codable, Equatable {
+            var modified: TimeInterval
+            var size: Int
+        }
+
+        /// The old store file's creation date.
+        var created: TimeInterval
+        /// The database files that existed at the move, by name. Every write to the database changes the
+        /// store or its `-wal`, or creates a `-wal`, so a write after the move shows up here. Photos are
+        /// only added together with a write, so the `_SUPPORT` folder needs no entry.
+        var files: [String: File]
+    }
+
+    /// The store, its `-wal` and its `-shm`, in the order they are removed. The store file goes last, so an
+    /// interrupted removal still shows which store the leftovers belong to.
+    private var databaseFiles: [URL] {
         let directory = oldStore.deletingLastPathComponent()
         let name = oldStore.lastPathComponent
-        return [
-            directory.appending(path: name + "-wal"),
-            directory.appending(path: name + "-shm"),
-            directory.appending(path: "." + oldStore.deletingPathExtension().lastPathComponent + "_SUPPORT"),
-            oldStore,
-        ]
+        return [directory.appending(path: name + "-wal"), directory.appending(path: name + "-shm"), oldStore]
+    }
+
+    /// The old store's files, removed in this order.
+    private var oldItems: [URL] {
+        let support = oldStore.deletingLastPathComponent()
+            .appending(path: "." + oldStore.deletingPathExtension().lastPathComponent + "_SUPPORT")
+        var items = databaseFiles
+        items.insert(support, at: items.count - 1)
+        return items
     }
 
     private var existingOldItems: [URL] { oldItems.filter { exists($0) } }
@@ -46,7 +65,8 @@ struct StoreMove {
     /// Opens the store in the group, moving it there first if it is still in the app's own container.
     ///
     /// - `newDirectory` has a move record: open it, then remove the old store if it is the one that was
-    ///   moved (absent, or created when the record says). A later store at the old location is kept.
+    ///   moved (absent, or every file still as the record says). A store at the old location that was
+    ///   created or written after the move is kept.
     /// - No old store: a fresh install, or moved long ago. Open (or create) the store in the group.
     /// - Old store, and a group store without a move record: something else created the group store.
     ///   Open it and keep the old store.
@@ -111,8 +131,7 @@ struct StoreMove {
                 throw Failure.copyDiffers(item: item.lastPathComponent)
             }
         }
-        let created = try creationDate(of: oldStore)
-        try Data(String(created.timeIntervalSinceReferenceDate).utf8)
+        try JSONEncoder().encode(currentRecord())
             .write(to: staging.appending(path: moveRecord.lastPathComponent))
         // Both directories share a parent, so the rename is atomic.
         guard rename(staging.path, newDirectory.path) == 0 else {
@@ -127,19 +146,32 @@ struct StoreMove {
         }
     }
 
-    /// Whether the store at the old location, if any, is the one the move record describes.
+    /// Whether the store at the old location, if any, is the one the move record describes. Files the
+    /// record lists may be gone, removed by an interrupted cleanup, but every file still there must match.
     private func oldStoreWasMoved() throws -> Bool {
         guard exists(oldStore) else { return true }
-        let record = String(decoding: try Data(contentsOf: moveRecord), as: UTF8.self)
-        guard let recorded = TimeInterval(record) else { return false }
-        return try creationDate(of: oldStore).timeIntervalSinceReferenceDate == recorded
+        guard let recorded = try? JSONDecoder().decode(Record.self, from: Data(contentsOf: moveRecord)) else {
+            return false
+        }
+        let current = try currentRecord()
+        return current.created == recorded.created
+            && current.files.allSatisfy { name, file in recorded.files[name] == file }
     }
 
-    private func creationDate(of url: URL) throws -> Date {
-        guard let date = try url.resourceValues(forKeys: [.creationDateKey]).creationDate else {
-            throw CocoaError(.fileReadUnknown, userInfo: [NSFilePathErrorKey: url.path])
+    /// The old store as it is now.
+    private func currentRecord() throws -> Record {
+        guard let created = try oldStore.resourceValues(forKeys: [.creationDateKey]).creationDate else {
+            throw CocoaError(.fileReadUnknown, userInfo: [NSFilePathErrorKey: oldStore.path])
         }
-        return date
+        var files: [String: Record.File] = [:]
+        for file in databaseFiles where exists(file) {
+            let values = try file.resourceValues(forKeys: [.contentModificationDateKey, .fileSizeKey])
+            guard let modified = values.contentModificationDate, let size = values.fileSize else {
+                throw CocoaError(.fileReadUnknown, userInfo: [NSFilePathErrorKey: file.path])
+            }
+            files[file.lastPathComponent] = Record.File(modified: modified.timeIntervalSinceReferenceDate, size: size)
+        }
+        return Record(created: created.timeIntervalSinceReferenceDate, files: files)
     }
 
     private func exists(_ url: URL) -> Bool { FileManager.default.fileExists(atPath: url.path) }

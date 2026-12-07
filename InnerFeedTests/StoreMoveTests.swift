@@ -210,6 +210,42 @@ final class StoreMoveTests {
         #expect(try PostSnapshot.all(in: InnerFeedStore.container(at: laterStore)).map(\.text) == ["Written by an older build"])
     }
 
+    /// Writes a post into the store at the old location, as a build without the move would.
+    func writeToOldStore(_ text: String) throws {
+        let container = try InnerFeedStore.container(at: old.appending(path: "InnerFeed.store"))
+        try Post.create(text: text, now: now + 5000, in: ModelContext(container))
+    }
+
+    func oldStoreTexts() throws -> [String] {
+        try PostSnapshot.all(in: InnerFeedStore.container(at: old.appending(path: "InnerFeed.store"))).map(\.text)
+    }
+
+    @Test func theMovedOldStoreIsKeptIfWrittenToAfterTheMove() throws {
+        let seeded = try seedOldStore()
+        // The move committed, but the moved store didn't open, so the old store stayed.
+        try move.stage()
+        try move.commit()
+        // Another build, installed before the next launch of this one, kept writing to the old store.
+        try writeToOldStore("Written by an older build")
+
+        #expect(try launch() == seeded)
+        #expect(try oldStoreTexts().contains("Written by an older build"))
+    }
+
+    @Test func aPartlyRemovedOldStoreIsKeptIfWrittenToAfterTheMove() throws {
+        let seeded = try seedOldStore()
+        try move.stage()
+        try move.commit()
+        // The removal stopped after the -wal and -shm, then another build wrote to what was left.
+        for item in ["InnerFeed.store-wal", "InnerFeed.store-shm"] {
+            try FileManager.default.removeItem(at: old.appending(path: item))
+        }
+        try writeToOldStore("Written by an older build")
+
+        #expect(try launch() == seeded)
+        #expect(try oldStoreTexts().contains("Written by an older build"))
+    }
+
     @Test func aGroupStoreTheMoveDidntCreateIsOpenedAndTheOldStoreKept() throws {
         // Something else, such as an extension, created the group store before the app moved the old one.
         try FileManager.default.createDirectory(at: newDirectory, withIntermediateDirectories: true)

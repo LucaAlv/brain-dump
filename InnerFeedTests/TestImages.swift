@@ -20,4 +20,20 @@ enum TestImages {
         #expect(CGImageDestinationFinalize(destination))
         return data as Data
     }
+
+    /// A photo of random pixels. JPEG can't compress noise, so it is large enough for SwiftData to store it
+    /// outside the database, as it does with real photos.
+    static func noisyPhoto(width: Int, height: Int) throws -> PreparedPhoto {
+        let context = try #require(CGContext(
+            data: nil, width: width, height: height, bitsPerComponent: 8, bytesPerRow: 0,
+            space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.noneSkipLast.rawValue
+        ))
+        arc4random_buf(context.data, context.bytesPerRow * height)
+        let image = try #require(context.makeImage())
+        let data = NSMutableData()
+        let destination = try #require(CGImageDestinationCreateWithData(data, UTType.png.identifier as CFString, 1, nil))
+        CGImageDestinationAddImage(destination, image, nil)
+        #expect(CGImageDestinationFinalize(destination))
+        return try #require(PreparedPhoto(imageData: data as Data))
+    }
 }

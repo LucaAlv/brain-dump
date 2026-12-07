@@ -10,11 +10,10 @@ struct PostToInnerFeedIntent: AppIntent {
     @Parameter(title: "Text", requestValueDialog: "What's on your mind?")
     var text: String
 
-    /// Registered by `InnerFeedApp.init()`.
-    @Dependency private var container: ModelContainer
-
     @MainActor
     func perform() async throws -> some IntentResult & ProvidesDialog {
+        // Siri can run this before any window has opened, so it may be the one that starts the load.
+        let container = try await InnerFeedStore.loading.value
         let post = try Post.create(text: text, now: .now, in: container.mainContext)
         return .result(dialog: post == nil ? "Nothing to post." : "Posted.")
     }

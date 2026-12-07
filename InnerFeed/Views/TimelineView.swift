@@ -140,5 +140,5 @@ struct TimelineView: View {
 #Preview {
     TimelineView()
         .environment(ComposerRouter())
-        .modelContainer(try! InnerFeedStore.container(inMemory: true))
+        .modelContainer(try! InnerFeedStore.inMemoryContainer())
 }

@@ -7,7 +7,7 @@ struct TestStore {
     let context: ModelContext
 
     init() throws {
-        container = try InnerFeedStore.container(inMemory: true)
+        container = try InnerFeedStore.inMemoryContainer()
         context = ModelContext(container)
     }
 }

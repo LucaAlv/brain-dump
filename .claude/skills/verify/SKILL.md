@@ -10,8 +10,10 @@ description: Build Inner Feed, run it in the iPhone simulator and drive it to ch
 ```sh
 xcodegen generate --quiet &&
 xcodebuild build -scheme InnerFeed -destination 'platform=iOS Simulator,name=iPhone 18 Pro' \
-  -derivedDataPath "$SCRATCH/dd" -quiet CODE_SIGNING_ALLOWED=NO
+  -derivedDataPath "$SCRATCH/dd" -quiet CODE_SIGN_IDENTITY=-
 ```
+
+`CODE_SIGN_IDENTITY=-` signs the build ad hoc, which needs no certificate but still embeds the App Group entitlement. Don't build with `CODE_SIGNING_ALLOWED=NO`: without the entitlement the app can't open its store in the App Group container and crashes at launch.
 
 The app is at `$SCRATCH/dd/Build/Products/Debug-iphonesimulator/InnerFeed.app`. Launch it with the simulator tool's `launch` action. Bundle id: `de.lucaveh.InnerFeed`.
 
@@ -33,12 +35,12 @@ Wait for the composer sheet to finish animating before you tap inside it, or the
 Read the store directly instead of trusting the UI:
 
 ```sh
-D=$(xcrun simctl get_app_container <UDID> de.lucaveh.InnerFeed data)
-sqlite3 "$D/Library/Application Support/InnerFeed.store" \
+G=$(xcrun simctl get_app_container <UDID> de.lucaveh.InnerFeed groups | awk '$1 == "group.de.lucaveh.InnerFeed" {print $2}')
+sqlite3 "$G/Library/Application Support/InnerFeed/InnerFeed.store" \
   "select Z_PK, ZTEXT, ZKINDRAW, ZDELETIONREQUESTEDAT from ZPOST; select count(*) from ZPOSTEVENT;"
 ```
 
-Photo bytes are stored externally in `$D/Library/Application Support/.InnerFeed_SUPPORT/_EXTERNAL_DATA/`.
+Photo bytes are stored externally in `$G/Library/Application Support/InnerFeed/.InnerFeed_SUPPORT/_EXTERNAL_DATA/`.
 
 To check persistence, run `xcrun simctl terminate` and then `xcrun simctl launch`. Edits in the detail view are committed when the app goes to the background: press HOME first, then terminate.
 

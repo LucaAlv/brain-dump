@@ -22,6 +22,13 @@ targets:
     supportedDestinations: [iOS, macOS]
     sources:
       - path: InnerFeed
+    # The store lives in the App Group container so extensions can share it. The `group.` identifier
+    # works for both the iPhone and the Mac app.
+    entitlements:
+      path: InnerFeed/InnerFeed.entitlements
+      properties:
+        com.apple.security.application-groups:
+          - group.de.lucaveh.InnerFeed
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: de.lucaveh.InnerFeed

@@ -25,8 +25,9 @@ struct PostOperationsTests {
         #expect(!context.hasChanges)
     }
 
-    @Test func createRefusesTextThatIsOnlyWhitespace() throws {
-        #expect(try Post.create(text: " \n\t ", now: now, in: context) == nil)
+    @Test(arguments: ["", " \n\t "])
+    func createRefusesEmptyOrWhitespaceText(_ text: String) throws {
+        #expect(try Post.create(text: text, now: now, in: context) == nil)
         #expect(try visiblePosts().isEmpty)
     }
 

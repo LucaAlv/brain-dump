@@ -40,6 +40,12 @@ jobs:
           xcodebuild test -scheme InnerFeed -destination 'platform=macOS,arch=arm64' -quiet -resultBundlePath "$R" CODE_SIGNING_ALLOWED=NO ||
           { xcrun xcresulttool get test-results summary --path "$R"; false; }
 
+      # The macOS build above skips the iOS-only app extensions (destinationFilters: [iOS] in
+      # project.yml), so build for the iOS simulator too. Needs no simulator device or signing.
+      - name: Build for iOS Simulator
+        run: |
+          xcodebuild build -scheme InnerFeed -destination 'generic/platform=iOS Simulator' -quiet CODE_SIGNING_ALLOWED=NO
+
       - name: Upload test results
         if: failure()
         uses: actions/upload-artifact@v7

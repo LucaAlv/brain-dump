@@ -13,6 +13,8 @@ xcodebuild test -scheme InnerFeed -destination 'platform=macOS,arch=arm64' -quie
 
 For the simulator, use `-destination 'platform=iOS Simulator,name=iPhone 18 Pro'`.
 
+CI also builds for the iOS simulator, which compiles the iOS-only app extensions the macOS build skips: `xcodebuild build -scheme InnerFeed -destination 'generic/platform=iOS Simulator' -quiet CODE_SIGNING_ALLOWED=NO`.
+
 Judge the run by its exit code. A summary with `"result" : "unknown"` and no tests means the build failed; the compile errors are in the output above it.
 
 ## Project settings

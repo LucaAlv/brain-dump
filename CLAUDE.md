@@ -17,7 +17,7 @@ Judge the run by its exit code. A summary with `"result" : "unknown"` and no tes
 
 ## Project settings
 
-Change targets, build settings, schemes and Info.plist keys in `project.yml`, then run `xcodegen generate`. It rewrites `InnerFeed.xcodeproj`, which is not committed, so changes made in Xcode's project editor are lost.
+Change targets, build settings, schemes and Info.plist keys in `project.yml`, then run `xcodegen generate`. It rewrites `InnerFeed.xcodeproj`, which is not committed, so changes made in Xcode's project editor are lost. The target Info.plists (`InnerFeed/Info.plist` and the extension targets') are generated from `project.yml` the same way and not committed either, so edit their keys in `project.yml`, never in the plist.
 
 ## Code layout
 

@@ -113,28 +113,130 @@ struct PostOperationsTests {
 
     // MARK: delete
 
-    @Test func requestDeletionHidesThePostUntilUndone() throws {
+    /// A post whose delete was asked for at `requestedAt`.
+    func deletedPost(_ text: String, requestedAt: Date) throws -> Post {
+        let post = try #require(try Post.create(text: text, now: now, in: context))
+        try post.requestDeletion(now: requestedAt, in: context)
+        return post
+    }
+
+    /// Every post in the store, hidden or not, by text.
+    func allTexts() throws -> [String] {
+        try context.fetch(FetchDescriptor<Post>(sortBy: [SortDescriptor(\.text)])).map(\.text)
+    }
+
+    /// Deletes the post through a second context on the same store and saves, as an import of another
+    /// device's delete does. The test's own context still holds the post it fetched before.
+    func deleteElsewhere(_ id: UUID) throws {
+        let other = ModelContext(store.container)
+        for post in try other.fetch(FetchDescriptor<Post>(predicate: #Predicate { $0.id == id })) {
+            other.delete(post)
+        }
+        try other.save()
+    }
+
+    @Test func requestDeletionHidesThePost() throws {
         let post = try #require(try Post.create(text: "Oops", now: now, in: context))
         try post.requestDeletion(now: now, in: context)
         #expect(try visiblePosts().isEmpty)
-        try post.undoDeletion(in: context)
+        #expect(try allTexts() == ["Oops"])
+        #expect(!context.hasChanges)
+    }
+
+    // The window that asked for a delete finishes it once its undo window has passed.
+
+    @Test func finishingDeletesAPostOnceItsUndoWindowHasPassed() throws {
+        let post = try deletedPost("Oops", requestedAt: now)
+        #expect(try Post.finishDeletions(of: [post.id], now: now + 4.9, in: context) == [post.id])
+        #expect(try allTexts() == ["Oops"])
+        #expect(try Post.finishDeletions(of: [post.id], now: now + 5, in: context) == [])
+        #expect(try allTexts().isEmpty)
+        #expect(!context.hasChanges)
+    }
+
+    /// Another device's delete stays undoable there.
+    @Test func finishingDeletesOnlyTheGivenPosts() throws {
+        let mine = try deletedPost("Mine", requestedAt: now)
+        _ = try deletedPost("Another device's", requestedAt: now)
+        try Post.finishDeletions(of: [mine.id], now: now + 10, in: context)
+        #expect(try allTexts() == ["Another device's"])
+    }
+
+    /// Two deletes 2 s apart: the window's one timer fires 5 s after the second, and both go.
+    @Test func finishingTwoQuickDeletesTogether() throws {
+        let first = try deletedPost("First", requestedAt: now)
+        let second = try deletedPost("Second", requestedAt: now + 2)
+        #expect(try Post.finishDeletions(of: [first.id, second.id], now: now + 7, in: context) == [])
+        #expect(try allTexts().isEmpty)
+    }
+
+    @Test func finishingKeepsThePostsStillInsideTheirWindow() throws {
+        let first = try deletedPost("First", requestedAt: now)
+        let second = try deletedPost("Second", requestedAt: now + 2)
+        #expect(try Post.finishDeletions(of: [first.id, second.id], now: now + 6, in: context) == [second.id])
+        #expect(try allTexts() == ["Second"])
+    }
+
+    /// An undone delete, a post the store never had, and one another device already deleted.
+    @Test func finishingSkipsPostsNoLongerWaitingToBeDeleted() throws {
+        let undone = try deletedPost("Undone", requestedAt: now)
+        try #require(try Post.undoDeletion(of: undone.id, in: context))
+        let gone = try deletedPost("Deleted on another device", requestedAt: now)
+        try deleteElsewhere(gone.id)
+
+        #expect(try Post.finishDeletions(of: [undone.id, UUID(), gone.id], now: now + 10, in: context) == [])
+        #expect(try allTexts() == ["Undone"])
+        #expect(!context.hasChanges)
+    }
+
+    @Test func finishingDeletesThePostsHistoryAndPhotos() throws {
+        let post = try #require(try Post.create(text: "Sunset", photos: [photo(width: 100)], now: now, in: context))
+        try post.setStarred(true, now: now + 1, in: context)
+        try post.requestDeletion(now: now + 2, in: context)
+        try Post.create(text: "Kept", now: now, in: context)
+
+        try Post.finishDeletions(of: [post.id], now: now + 7, in: context)
+        #expect(try allTexts() == ["Kept"])
+        #expect(try context.fetchCount(FetchDescriptor<PostEvent>()) == 1)
+        #expect(try context.fetchCount(FetchDescriptor<Attachment>()) == 0)
+    }
+
+    // Every other request, another device's or one an app closed inside its window left, is swept once
+    // abandoned: a minute old, which leaves 55 s for clocks that disagree.
+
+    @Test func sweepDeletesOnlyRequestsAMinuteOld() throws {
+        _ = try deletedPost("Abandoned", requestedAt: now)
+        _ = try deletedPost("Maybe still undone", requestedAt: now + 1)
+        try Post.create(text: "Kept", now: now, in: context)
+
+        try Post.sweepDeletions(now: now + 60, in: context)
+        #expect(try allTexts() == ["Kept", "Maybe still undone"])
+        // The deleted post's history goes with it.
+        #expect(try context.fetchCount(FetchDescriptor<PostEvent>()) == 2)
+        #expect(!context.hasChanges)
+    }
+
+    /// The device that asked for the delete has a clock ahead of this one's.
+    @Test func sweepKeepsARequestStampedInItsFuture() throws {
+        _ = try deletedPost("Requested on a clock that's ahead", requestedAt: now + 3600)
+        try Post.sweepDeletions(now: now, in: context)
+        #expect(try allTexts() == ["Requested on a clock that's ahead"])
+    }
+
+    // Undo works by id: another device may have deleted the post meanwhile.
+
+    @Test func undoRestoresAPostWaitingToBeDeleted() throws {
+        let post = try deletedPost("Oops", requestedAt: now)
+        #expect(try Post.undoDeletion(of: post.id, in: context))
         #expect(try visiblePosts().map(\.text) == ["Oops"])
         #expect(!context.hasChanges)
     }
 
-    @Test func sweepDeletesOnlyPostsWhoseUndoWindowHasPassed() throws {
-        let old = try #require(try Post.create(text: "Old mistake", now: now, in: context))
-        let fresh = try #require(try Post.create(text: "Just deleted", now: now.addingTimeInterval(1), in: context))
-        _ = try #require(try Post.create(text: "Kept", now: now.addingTimeInterval(2), in: context))
-        try old.requestDeletion(now: now.addingTimeInterval(10), in: context)
-        try fresh.requestDeletion(now: now.addingTimeInterval(12), in: context)
-
-        try Post.sweepDeletions(now: now.addingTimeInterval(15), in: context)
-        try fresh.undoDeletion(in: context)
-
-        #expect(try visiblePosts().map(\.text) == ["Kept", "Just deleted"])
-        // The deleted post's history goes with it: only the two survivors' created events remain.
-        #expect(try context.fetchCount(FetchDescriptor<PostEvent>()) == 2)
+    @Test func undoOfAPostDeletedOnAnotherDeviceDoesNothing() throws {
+        let post = try deletedPost("Oops", requestedAt: now)
+        try deleteElsewhere(post.id)
+        #expect(try !Post.undoDeletion(of: post.id, in: context))
+        #expect(try allTexts().isEmpty)
         #expect(!context.hasChanges)
     }
 

@@ -117,24 +117,61 @@ extension Post {
         try context.save()
     }
 
-    /// Hides the post. It is deleted for real by `sweepDeletions` once the undo window has passed.
+    /// Hides the post. The request syncs, so the post is hidden on every device. The window that asked
+    /// deletes it for real with `finishDeletions` once the undo window has passed; if it can't (the app was
+    /// closed), any device's `sweepDeletions` does once the request is abandoned.
     func requestDeletion(now: Date, in context: ModelContext) throws {
         deletionRequestedAt = now
         try context.save()
     }
 
-    func undoDeletion(in context: ModelContext) throws {
-        deletionRequestedAt = nil
+    /// Shows the post with this id again if it is still waiting to be deleted. Returns false if it isn't,
+    /// as when another device's sweep deleted it meanwhile. Takes an id, not the post, so it never touches
+    /// a model that an import from another device deleted.
+    @discardableResult
+    static func undoDeletion(of id: UUID, in context: ModelContext) throws -> Bool {
+        let descriptor = FetchDescriptor<Post>(predicate: #Predicate { $0.id == id && $0.deletionRequestedAt != nil })
+        guard let post = try context.fetch(descriptor).first else { return false }
+        post.deletionRequestedAt = nil
         try context.save()
+        return true
     }
 
     /// How long a delete can be undone.
     static let undoWindow: TimeInterval = 5
 
-    /// Deletes, with their history, the posts whose undo window has passed. Run on a timer after each
-    /// delete and at launch, so a delete still lands if the app was closed during the window.
-    static func sweepDeletions(now: Date, in context: ModelContext) throws {
+    /// Deletes, with their history and photos, those of the posts with these ids whose undo window has passed
+    /// by `now`, and returns the ids of those still inside it. For the window that asked for the deletes: it
+    /// compares its own clock with its own timestamps. Skips posts that are gone (another device deleted
+    /// them), no longer waiting (undone), or unknown.
+    @discardableResult
+    static func finishDeletions(of ids: [UUID], now: Date, in context: ModelContext) throws -> [UUID] {
         let cutoff = now.addingTimeInterval(-undoWindow)
+        let waiting = try context.fetch(FetchDescriptor<Post>(
+            predicate: #Predicate { ids.contains($0.id) && $0.deletionRequestedAt != nil }
+        ))
+        var stillUndoable: Set<UUID> = []
+        for post in waiting {
+            if let requested = post.deletionRequestedAt, requested <= cutoff {
+                context.delete(post)
+            } else {
+                stillUndoable.insert(post.id)
+            }
+        }
+        try context.save()
+        return ids.filter(stillUndoable.contains)
+    }
+
+    /// How old a delete request must be before any device deletes the post: well past the undo window, so
+    /// clocks up to 55 s apart can't delete a post while the device that asked can still undo it.
+    static let abandonedDeletionAge: TimeInterval = 60
+
+    /// Deletes, with their history and photos, the posts whose delete was asked for at least
+    /// `abandonedDeletionAge` ago, by this device or another. Run at launch and with each window's
+    /// `finishDeletions`, so a delete still lands if the app was closed during the window. A request stamped
+    /// in this device's future is never swept early.
+    static func sweepDeletions(now: Date, in context: ModelContext) throws {
+        let cutoff = now.addingTimeInterval(-abandonedDeletionAge)
         let pending = try context.fetch(FetchDescriptor<Post>(predicate: #Predicate { $0.deletionRequestedAt != nil }))
         for post in pending where (post.deletionRequestedAt ?? .distantFuture) <= cutoff {
             context.delete(post)

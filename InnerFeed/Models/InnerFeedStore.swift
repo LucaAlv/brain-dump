@@ -25,6 +25,15 @@ enum InnerFeedStore {
     /// builds `StoreSync` allows; if CloudKit's setup fails, opens the store without sync.
     static func load() async throws -> ModelContainer {
         let sync = StoreSync.current
+        #if DEBUG
+        if ProcessInfo.processInfo.arguments.contains(StoreSync.initializeSchemaArgument) {
+            if sync == .cloudKit {
+                await StoreSync.initializeCloudKitSchema()
+            } else {
+                syncLogger.notice("Didn't create the CloudKit schema: this build doesn't sync")
+            }
+        }
+        #endif
         let group = FileManager.default.containerURL(forSecurityApplicationGroupIdentifier: appGroupID)
         // Spelled out rather than taken from ModelConfiguration: once the app has the App Group entitlement,
         // SwiftData's default location is in the group, not where M1 kept the store.

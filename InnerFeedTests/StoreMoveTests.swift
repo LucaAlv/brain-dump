@@ -184,6 +184,23 @@ final class StoreMoveTests {
         #expect(try contents(of: old).isEmpty)
     }
 
+    /// A CloudKit setup that fails looks like a store that won't open. The app's open falls back to a local
+    /// store, so the move commits instead of rolling back on every launch.
+    @Test func aMovedStoreWhoseSyncFailsStillCommitsTheMove() throws {
+        struct SyncUnavailable: Error {}
+        let seeded = try seedOldStore()
+
+        let opened = try move.run { url in
+            try PostSnapshot.all(in: InnerFeedStore.open(at: url, sync: .cloudKit) { url, sync in
+                if sync == .cloudKit { throw SyncUnavailable() }
+                return try InnerFeedStore.container(at: url)
+            })
+        }
+        #expect(opened == seeded)
+        #expect(exists(moveRecord))
+        #expect(try contents(of: old).isEmpty)
+    }
+
     @Test func aMoveThatCantOpenEitherStoreThrowsAndKeepsTheOldStore() throws {
         struct OpenFailed: Error {}
         let seeded = try seedOldStore()

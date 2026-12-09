@@ -3,7 +3,12 @@ import SwiftData
 
 /// The one place that knows the schema and where the store lives.
 enum InnerFeedStore {
-    nonisolated static let schema = Schema([Post.self, PostEvent.self, Attachment.self])
+    /// Every model in the store: the one list the schema, the CloudKit schema initialisation and the
+    /// CloudKit rules test all read. No `VersionedSchema` yet: CloudKit only allows adding attributes, which
+    /// SwiftData migrates by itself when the new attribute has a default.
+    nonisolated static var models: [any PersistentModel.Type] { [Post.self, PostEvent.self, Attachment.self] }
+
+    nonisolated static let schema = Schema(models)
 
     /// Shared by the iPhone and Mac apps and, later, their extensions. The `group.` form works on both
     /// platforms (macOS has accepted it since 2025).
@@ -26,15 +31,26 @@ enum InnerFeedStore {
         ) { try container(at: $0) }
     }
 
-    /// An empty store that lives only in memory, for previews and tests.
+    /// An empty store that lives only in memory, for previews and tests. Never syncs.
     static func inMemoryContainer() throws -> ModelContainer {
-        let configuration = ModelConfiguration("InnerFeed", schema: schema, isStoredInMemoryOnly: true)
+        let configuration = ModelConfiguration(
+            "InnerFeed", schema: schema, isStoredInMemoryOnly: true, cloudKitDatabase: .none
+        )
         return try ModelContainer(for: schema, configurations: configuration)
     }
 
-    /// Opens the store file at `storeURL` with the app's schema. Shared by the app and the tests.
+    /// Opens the store file at `storeURL` with the app's schema, without syncing. Shared by the app and the
+    /// tests.
     nonisolated static func container(at storeURL: URL) throws -> ModelContainer {
-        let configuration = ModelConfiguration("InnerFeed", schema: schema, url: storeURL)
-        return try ModelContainer(for: schema, configurations: configuration)
+        try container(at: storeURL, sync: .off)
+    }
+
+    nonisolated private static func container(at storeURL: URL, sync: StoreSync) throws -> ModelContainer {
+        try ModelContainer(for: schema, configurations: configuration(at: storeURL, sync: sync))
+    }
+
+    /// The store file at `storeURL`, syncing or not. The one place that builds a file configuration.
+    nonisolated static func configuration(at storeURL: URL, sync: StoreSync) -> ModelConfiguration {
+        ModelConfiguration("InnerFeed", schema: schema, url: storeURL, cloudKitDatabase: sync.cloudKitDatabase)
     }
 }

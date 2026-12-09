@@ -6,7 +6,15 @@ enum PostKind: String, CaseIterable, Sendable {
     case untyped, idea, learning, quote
 }
 
-/// One captured thought. Every attribute has a default so CloudKit can sync it (M2).
+/// One captured thought. Every attribute has a default so CloudKit can sync it.
+///
+/// Every attribute name here, in `PostEvent` and in `Attachment` is a CloudKit field (`CD_kindRaw`, ...),
+/// and so are the raw values stored in `kindRaw`. Once the schema is deployed to production (the first
+/// TestFlight build) they can never be renamed or removed, only added to.
+///
+/// Reserved for M3, added then with these names, following the `kindRaw` convention:
+/// - `statusRaw: String = "active"`, with the values `active`, `outdated`, `retired`, `letGo`, `actedOn`;
+/// - `nextEligibleAt: Date?`, when the feed may show the post again.
 @Model
 final class Post {
     var id: UUID = UUID()

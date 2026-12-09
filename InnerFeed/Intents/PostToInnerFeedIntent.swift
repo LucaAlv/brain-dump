@@ -14,7 +14,7 @@ struct PostToInnerFeedIntent: AppIntent {
     func perform() async throws -> some IntentResult & ProvidesDialog {
         // Siri can run this before any window has opened, so it may be the one that starts the load.
         let container = try await InnerFeedStore.loading.value
-        let post = try Post.create(text: text, now: .now, in: container.mainContext)
-        return .result(dialog: post == nil ? "Nothing to post." : "Posted.")
+        let posted = try Post.postText(text, now: .now, in: container.mainContext)
+        return .result(dialog: posted ? "Posted." : "Nothing to post.")
     }
 }

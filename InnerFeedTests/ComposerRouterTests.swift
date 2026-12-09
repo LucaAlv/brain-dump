@@ -101,9 +101,10 @@ struct ComposerRouterTests {
         #expect(!router.isComposing(in: b))
     }
 
-    @Test func theComposeURLSchemeIsCaseInsensitive() {
+    @Test(arguments: ["INNERFEED://compose", "innerfeed://Compose", "innerfeed://COMPOSE"])
+    func theComposeURLSchemeAndHostAreCaseInsensitive(_ link: String) {
         let router = ComposerRouter()
-        #expect(router.handle(URL(string: "INNERFEED://compose")!, in: a))
+        #expect(router.handle(URL(string: link)!, in: a))
         #expect(router.isComposing(in: a))
     }
 

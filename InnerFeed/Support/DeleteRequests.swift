@@ -18,11 +18,12 @@ struct DeleteRequests {
     /// Whether a delete is still waiting for its undo window to pass.
     var isWaiting: Bool { !waiting.isEmpty }
 
-    /// Hides the post until it's finished or undone.
+    /// Hides the post until it's finished or undone. Queued before the request is saved, so a delete whose
+    /// save fails can still be undone, and is finished like any other.
     mutating func delete(_ post: Post, now: Date, in context: ModelContext) throws {
-        try post.requestDeletion(now: now, by: install, in: context)
         waiting.append(post.id)
         undoable = post.id
+        try post.requestDeletion(now: now, by: install, in: context)
     }
 
     /// Shows the latest deleted post again, if it's still waiting. The earlier deletes still finish.

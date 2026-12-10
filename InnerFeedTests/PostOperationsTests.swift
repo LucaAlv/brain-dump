@@ -202,9 +202,9 @@ struct PostOperationsTests {
 
     @Test func finishingDeletesAPostOnceItsUndoWindowHasPassed() throws {
         let post = try deletedPost("Oops", requestedAt: now)
-        #expect(try Post.finishDeletions(of: [post.id], now: now + 4.9, in: context) == [post.id])
+        #expect(try Post.finishDeletions(of: [post.id], install: iPhone, now: now + 4.9, in: context) == [post.id])
         #expect(try allTexts() == ["Oops"])
-        #expect(try Post.finishDeletions(of: [post.id], now: now + 5, in: context) == [])
+        #expect(try Post.finishDeletions(of: [post.id], install: iPhone, now: now + 5, in: context) == [])
         #expect(try allTexts().isEmpty)
         #expect(!context.hasChanges)
     }
@@ -213,7 +213,7 @@ struct PostOperationsTests {
     @Test func finishingDeletesOnlyTheGivenPosts() throws {
         let mine = try deletedPost("Mine", requestedAt: now)
         _ = try deletedPost("Another device's", requestedAt: now)
-        try Post.finishDeletions(of: [mine.id], now: now + 10, in: context)
+        try Post.finishDeletions(of: [mine.id], install: iPhone, now: now + 10, in: context)
         #expect(try allTexts() == ["Another device's"])
     }
 
@@ -221,14 +221,14 @@ struct PostOperationsTests {
     @Test func finishingTwoQuickDeletesTogether() throws {
         let first = try deletedPost("First", requestedAt: now)
         let second = try deletedPost("Second", requestedAt: now + 2)
-        #expect(try Post.finishDeletions(of: [first.id, second.id], now: now + 7, in: context) == [])
+        #expect(try Post.finishDeletions(of: [first.id, second.id], install: iPhone, now: now + 7, in: context) == [])
         #expect(try allTexts().isEmpty)
     }
 
     @Test func finishingKeepsThePostsStillInsideTheirWindow() throws {
         let first = try deletedPost("First", requestedAt: now)
         let second = try deletedPost("Second", requestedAt: now + 2)
-        #expect(try Post.finishDeletions(of: [first.id, second.id], now: now + 6, in: context) == [second.id])
+        #expect(try Post.finishDeletions(of: [first.id, second.id], install: iPhone, now: now + 6, in: context) == [second.id])
         #expect(try allTexts() == ["Second"])
     }
 
@@ -239,9 +239,19 @@ struct PostOperationsTests {
         let gone = try deletedPost("Deleted on another device", requestedAt: now)
         try deleteElsewhere(gone.id)
 
-        #expect(try Post.finishDeletions(of: [undone.id, UUID(), gone.id], now: now + 10, in: context) == [])
+        #expect(try Post.finishDeletions(of: [undone.id, UUID(), gone.id], install: iPhone, now: now + 10, in: context) == [])
         #expect(try allTexts() == ["Undone"])
         #expect(!context.hasChanges)
+    }
+
+    /// The Mac deleted the same post meanwhile, on a clock behind this one's: that delete is the Mac's to
+    /// finish or undo, so this window's timer leaves it.
+    @Test func finishingLeavesADeleteAnotherDeviceMadeSince() throws {
+        let post = try deletedPost("Deleted on both", requestedAt: now)
+        try post.requestDeletion(now: now - 60, by: mac, in: context)
+
+        #expect(try Post.finishDeletions(of: [post.id], install: iPhone, now: now + 5, in: context) == [])
+        #expect(try allTexts() == ["Deleted on both"])
     }
 
     @Test func finishingDeletesThePostsHistoryAndPhotos() throws {
@@ -250,7 +260,7 @@ struct PostOperationsTests {
         try post.requestDeletion(now: now + 2, by: iPhone, in: context)
         try Post.create(text: "Kept", now: now, in: context)
 
-        try Post.finishDeletions(of: [post.id], now: now + 7, in: context)
+        try Post.finishDeletions(of: [post.id], install: iPhone, now: now + 7, in: context)
         #expect(try allTexts() == ["Kept"])
         #expect(try context.fetchCount(FetchDescriptor<PostEvent>()) == 1)
         #expect(try context.fetchCount(FetchDescriptor<Attachment>()) == 0)
@@ -258,8 +268,7 @@ struct PostOperationsTests {
 
     // The launch sweep, and each window's timer, finish this install's own requests once their undo window
     // has passed, so a delete made just before the app closed lands at the next launch. Another device's
-    // request is left to that device, which may have undone it without this one hearing yet; it's swept
-    // only once 30 days old, in case that device never comes back.
+    // request is left to that device, which may have undone it without this one hearing yet.
 
     /// The app was closed inside the undo window: the next launch deletes the post.
     @Test func sweepDeletesThisInstallsRequestsOnceTheirUndoWindowHasPassed() throws {
@@ -274,13 +283,12 @@ struct PostOperationsTests {
         #expect(!context.hasChanges)
     }
 
-    /// This device saw the Mac's request but maybe not its undo, even days later.
-    @Test func sweepLeavesAnotherDevicesRequestForThirtyDays() throws {
+    /// This device saw the Mac's request but maybe not its undo, which can arrive any time later, even
+    /// after this device has been put away for months.
+    @Test func sweepNeverDeletesAnotherDevicesRequest() throws {
         _ = try deletedPost("Deleted on the Mac", requestedAt: now, by: mac)
-        try Post.sweepDeletions(now: now + 29 * day, install: iPhone, in: context)
+        try Post.sweepDeletions(now: now + 365 * day, install: iPhone, in: context)
         #expect(try allTexts() == ["Deleted on the Mac"])
-        try Post.sweepDeletions(now: now + 30 * day, install: iPhone, in: context)
-        #expect(try allTexts().isEmpty)
     }
 
     /// A request from before requests named their install (M1, one device) is this device's.

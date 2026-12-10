@@ -34,11 +34,11 @@ struct DeleteRequests {
         try Post.undoDeletion(of: id, in: context)
     }
 
-    /// Deletes the posts whose undo window has passed, and sweeps what this install left behind and other
-    /// devices' requests old enough to be abandoned. A delete still inside its window keeps waiting.
+    /// Deletes the posts whose undo window has passed, and sweeps what this install left behind. A delete
+    /// still inside its window keeps waiting.
     mutating func finish(now: Date, in context: ModelContext) throws {
         undoable = nil
-        waiting = try Post.finishDeletions(of: waiting, now: now, in: context)
+        waiting = try Post.finishDeletions(of: waiting, install: install, now: now, in: context)
         try Post.sweepDeletions(now: now, install: install, in: context)
     }
 }

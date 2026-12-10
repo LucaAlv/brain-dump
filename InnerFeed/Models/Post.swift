@@ -162,15 +162,15 @@ extension Post {
     /// Deletes, with their history and photos, those of the posts with these ids whose undo window has passed
     /// by `now`, and returns the ids of those still inside it. For the window that asked for the deletes: it
     /// compares its own clock with its own timestamps. Skips posts that are gone (another device deleted
-    /// them), no longer waiting (undone), or unknown.
+    /// them), no longer waiting (undone), unknown, or whose delete another install has asked for since.
     @discardableResult
-    static func finishDeletions(of ids: [UUID], now: Date, in context: ModelContext) throws -> [UUID] {
+    static func finishDeletions(of ids: [UUID], install: String, now: Date, in context: ModelContext) throws -> [UUID] {
         let cutoff = now.addingTimeInterval(-undoWindow)
         let waiting = try context.fetch(FetchDescriptor<Post>(
             predicate: #Predicate { ids.contains($0.id) && $0.deletionRequestedAt != nil }
         ))
         var stillUndoable: Set<UUID> = []
-        for post in waiting {
+        for post in waiting where post.deletionRequestedBy == nil || post.deletionRequestedBy == install {
             if let requested = post.deletionRequestedAt, requested <= cutoff {
                 context.delete(post)
             } else {
@@ -181,21 +181,16 @@ extension Post {
         return ids.filter(stillUndoable.contains)
     }
 
-    /// How old another install's delete request must be before this one deletes the post. That install may
-    /// have undone it without this one hearing yet: CloudKit delivers changes late, or not until the app
-    /// next runs, so no short wait is safe. This one only covers a device that never comes back.
-    static let abandonedDeletionAge: TimeInterval = 30 * 86_400
-
     /// Deletes, with their history and photos, the posts whose delete `install` asked for at least
-    /// `undoWindow` ago, as well as those another install asked for at least `abandonedDeletionAge` ago.
-    /// Run at launch and with each window's `finishDeletions`, so a delete still lands if the app was
-    /// closed during the window. A request without an install counts as this one's. A request stamped in
-    /// this device's future is never swept early.
+    /// `undoWindow` ago. Run at launch and with each window's `finishDeletions`, so a delete still lands if
+    /// the app was closed during the window. Another install's request is left to that install: it may have
+    /// undone it without this one hearing yet, since CloudKit delivers changes late, or not until the app
+    /// next runs. A request without an install counts as this one's. A request stamped in this device's
+    /// future is never swept early.
     static func sweepDeletions(now: Date, install: String, in context: ModelContext) throws {
+        let cutoff = now.addingTimeInterval(-undoWindow)
         let pending = try context.fetch(FetchDescriptor<Post>(predicate: #Predicate { $0.deletionRequestedAt != nil }))
-        for post in pending {
-            let isOwn = post.deletionRequestedBy == nil || post.deletionRequestedBy == install
-            let cutoff = now.addingTimeInterval(-(isOwn ? undoWindow : abandonedDeletionAge))
+        for post in pending where post.deletionRequestedBy == nil || post.deletionRequestedBy == install {
             if (post.deletionRequestedAt ?? .distantFuture) <= cutoff { context.delete(post) }
         }
         try context.save()

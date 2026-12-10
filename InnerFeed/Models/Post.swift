@@ -106,7 +106,7 @@ extension Post {
         let previous = text
         text = trimmed
         updatedAt = now
-        log(PostEvent(.edited, date: now, previousText: previous))
+        log(PostEvent(.edited, date: now, previousText: previous, newValue: trimmed))
         try context.save()
     }
 

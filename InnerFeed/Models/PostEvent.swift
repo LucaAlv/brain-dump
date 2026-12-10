@@ -16,7 +16,8 @@ final class PostEvent {
     var kindRaw: String = PostEventKind.created.rawValue
     /// For `edited`: the wording before the edit.
     var previousText: String?
-    /// For `retyped`: the new type's raw value. For `starred`: "true" or "false".
+    /// For `edited`: the wording the edit saved, kept even when iCloud keeps another device's edit as the
+    /// post's text. For `retyped`: the new type's raw value. For `starred`: "true" or "false".
     var newValue: String?
     var post: Post?
 

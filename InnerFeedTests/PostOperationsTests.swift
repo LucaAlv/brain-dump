@@ -57,6 +57,15 @@ struct PostOperationsTests {
         #expect(!context.hasChanges)
     }
 
+    /// Two devices edit the same post offline. iCloud keeps one device's text, but each edit's history
+    /// keeps the wording it saved, so the other text isn't lost.
+    @Test func eachEditKeepsTheWordingItSavedInHistory() throws {
+        let post = try #require(try Post.create(text: "Original", now: now, in: context))
+        try post.edit(text: "Edited on the iPhone", now: now + 1, in: context)
+        try post.edit(text: " Edited on the Mac ", now: now + 2, in: context)
+        #expect(post.history.filter { $0.kind == .edited }.map(\.newValue) == ["Edited on the iPhone", "Edited on the Mac"])
+    }
+
     @Test func editWithTheSameWordsChangesNothing() throws {
         let post = try #require(try Post.create(text: "Same words", now: now, in: context))
         try post.edit(text: "Same words  ", now: now.addingTimeInterval(60), in: context)

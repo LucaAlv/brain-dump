@@ -137,10 +137,15 @@ struct PostOperationsTests {
 
     // MARK: delete
 
-    /// A post whose delete was asked for at `requestedAt`.
-    func deletedPost(_ text: String, requestedAt: Date) throws -> Post {
+    /// The installs of the app that ask for deletes: this one and another device's.
+    let iPhone = "iPhone install"
+    let mac = "Mac install"
+    let day: TimeInterval = 86_400
+
+    /// A post whose delete `install` asked for at `requestedAt`.
+    func deletedPost(_ text: String, requestedAt: Date, by install: String? = nil) throws -> Post {
         let post = try #require(try Post.create(text: text, now: now, in: context))
-        try post.requestDeletion(now: requestedAt, in: context)
+        try post.requestDeletion(now: requestedAt, by: install ?? iPhone, in: context)
         return post
     }
 
@@ -161,8 +166,9 @@ struct PostOperationsTests {
 
     @Test func requestDeletionHidesThePost() throws {
         let post = try #require(try Post.create(text: "Oops", now: now, in: context))
-        try post.requestDeletion(now: now, in: context)
+        try post.requestDeletion(now: now, by: iPhone, in: context)
         #expect(try visiblePosts().isEmpty)
+        #expect(post.deletionRequestedBy == iPhone)
         #expect(try allTexts() == ["Oops"])
         #expect(!context.hasChanges)
     }
@@ -232,7 +238,7 @@ struct PostOperationsTests {
     @Test func finishingDeletesThePostsHistoryAndPhotos() throws {
         let post = try #require(try Post.create(text: "Sunset", photos: [photo(width: 100)], now: now, in: context))
         try post.setStarred(true, now: now + 1, in: context)
-        try post.requestDeletion(now: now + 2, in: context)
+        try post.requestDeletion(now: now + 2, by: iPhone, in: context)
         try Post.create(text: "Kept", now: now, in: context)
 
         try Post.finishDeletions(of: [post.id], now: now + 7, in: context)
@@ -241,25 +247,46 @@ struct PostOperationsTests {
         #expect(try context.fetchCount(FetchDescriptor<Attachment>()) == 0)
     }
 
-    // Every other request, another device's or one an app closed inside its window left, is swept once
-    // abandoned: a minute old, which leaves 55 s for clocks that disagree.
+    // The launch sweep, and each window's timer, finish this install's own requests once their undo window
+    // has passed, so a delete made just before the app closed lands at the next launch. Another device's
+    // request is left to that device, which may have undone it without this one hearing yet; it's swept
+    // only once 30 days old, in case that device never comes back.
 
-    @Test func sweepDeletesOnlyRequestsAMinuteOld() throws {
-        _ = try deletedPost("Abandoned", requestedAt: now)
-        _ = try deletedPost("Maybe still undone", requestedAt: now + 1)
+    /// The app was closed inside the undo window: the next launch deletes the post.
+    @Test func sweepDeletesThisInstallsRequestsOnceTheirUndoWindowHasPassed() throws {
+        _ = try deletedPost("Deleted before closing the app", requestedAt: now)
+        _ = try deletedPost("Just deleted", requestedAt: now + 1)
         try Post.create(text: "Kept", now: now, in: context)
 
-        try Post.sweepDeletions(now: now + 60, in: context)
-        #expect(try allTexts() == ["Kept", "Maybe still undone"])
+        try Post.sweepDeletions(now: now + 5, install: iPhone, in: context)
+        #expect(try allTexts() == ["Just deleted", "Kept"])
         // The deleted post's history goes with it.
         #expect(try context.fetchCount(FetchDescriptor<PostEvent>()) == 2)
         #expect(!context.hasChanges)
     }
 
-    /// The device that asked for the delete has a clock ahead of this one's.
+    /// This device saw the Mac's request but maybe not its undo, even days later.
+    @Test func sweepLeavesAnotherDevicesRequestForThirtyDays() throws {
+        _ = try deletedPost("Deleted on the Mac", requestedAt: now, by: mac)
+        try Post.sweepDeletions(now: now + 29 * day, install: iPhone, in: context)
+        #expect(try allTexts() == ["Deleted on the Mac"])
+        try Post.sweepDeletions(now: now + 30 * day, install: iPhone, in: context)
+        #expect(try allTexts().isEmpty)
+    }
+
+    /// A request from before requests named their install (M1, one device) is this device's.
+    @Test func sweepTreatsARequestWithoutAnInstallAsItsOwn() throws {
+        let post = try #require(try Post.create(text: "Deleted in M1", now: now, in: context))
+        post.deletionRequestedAt = now
+        try context.save()
+        try Post.sweepDeletions(now: now + 5, install: iPhone, in: context)
+        #expect(try allTexts().isEmpty)
+    }
+
+    /// The request was stamped on a clock ahead of this one's.
     @Test func sweepKeepsARequestStampedInItsFuture() throws {
         _ = try deletedPost("Requested on a clock that's ahead", requestedAt: now + 3600)
-        try Post.sweepDeletions(now: now, in: context)
+        try Post.sweepDeletions(now: now, install: iPhone, in: context)
         #expect(try allTexts() == ["Requested on a clock that's ahead"])
     }
 
@@ -269,6 +296,7 @@ struct PostOperationsTests {
         let post = try deletedPost("Oops", requestedAt: now)
         #expect(try Post.undoDeletion(of: post.id, in: context))
         #expect(try visiblePosts().map(\.text) == ["Oops"])
+        #expect(post.deletionRequestedBy == nil)
         #expect(!context.hasChanges)
     }
 

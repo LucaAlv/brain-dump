@@ -67,7 +67,7 @@ final class StoreMoveTests {
         try Post.create(text: "", photos: [TestImages.noisyPhoto(width: 600, height: 600)], now: now + 2000, in: context)
 
         let deleted = try #require(try Post.create(text: "Not sure about this", now: now + 3000, in: context))
-        try deleted.requestDeletion(now: now + 3060, in: context)
+        try deleted.requestDeletion(now: now + 3060, by: "M1", in: context)
 
         for item in Self.storeItems {
             try FileManager.default.copyItem(at: scratch.appending(path: item), to: old.appending(path: item))

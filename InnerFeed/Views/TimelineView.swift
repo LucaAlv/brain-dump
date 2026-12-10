@@ -38,7 +38,7 @@ struct TimelineView: View {
         .onDisappear { router.windowClosed(window) }
         // Runs after the sheet has seen the flag change, so a retried open reaches it as a new `true`.
         .onChange(of: router.isComposing(in: window)) { router.retryPendingOpen() }
-        .task { try? Post.sweepDeletions(now: .now, in: context) }
+        .task { try? Post.sweepDeletions(now: .now, install: InstallID.current, in: context) }
     }
 
     private var list: some View {

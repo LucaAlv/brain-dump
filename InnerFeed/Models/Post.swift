@@ -25,6 +25,9 @@ final class Post {
     var isStarred: Bool = false
     /// Set while the delete can still be undone; the post is hidden from then on.
     var deletionRequestedAt: Date?
+    /// The install of the app that asked for the delete (`InstallID`), the only one that deletes the post
+    /// early. Nil for a request made before requests named their install.
+    var deletionRequestedBy: String?
     @Relationship(deleteRule: .cascade, inverse: \PostEvent.post) var events: [PostEvent]? = []
     @Relationship(deleteRule: .cascade, inverse: \Attachment.post) var attachments: [Attachment]? = []
 
@@ -130,11 +133,13 @@ extension Post {
         try context.save()
     }
 
-    /// Hides the post. The request syncs, so the post is hidden on every device. The window that asked
-    /// deletes it for real with `finishDeletions` once the undo window has passed; if it can't (the app was
-    /// closed), any device's `sweepDeletions` does once the request is abandoned.
-    func requestDeletion(now: Date, in context: ModelContext) throws {
+    /// Hides the post. The request syncs, so the post is hidden on every device. Only `install`, the one
+    /// asking, deletes it early: the window that asked once the undo window has passed (`finishDeletions`),
+    /// or this install's next `sweepDeletions` if the app was closed first. Another device can't tell
+    /// whether the delete was undone, so it waits much longer.
+    func requestDeletion(now: Date, by install: String, in context: ModelContext) throws {
         deletionRequestedAt = now
+        deletionRequestedBy = install
         try context.save()
     }
 
@@ -146,6 +151,7 @@ extension Post {
         let descriptor = FetchDescriptor<Post>(predicate: #Predicate { $0.id == id && $0.deletionRequestedAt != nil })
         guard let post = try context.fetch(descriptor).first else { return false }
         post.deletionRequestedAt = nil
+        post.deletionRequestedBy = nil
         try context.save()
         return true
     }
@@ -175,19 +181,22 @@ extension Post {
         return ids.filter(stillUndoable.contains)
     }
 
-    /// How old a delete request must be before any device deletes the post: well past the undo window, so
-    /// clocks up to 55 s apart can't delete a post while the device that asked can still undo it.
-    static let abandonedDeletionAge: TimeInterval = 60
+    /// How old another install's delete request must be before this one deletes the post. That install may
+    /// have undone it without this one hearing yet: CloudKit delivers changes late, or not until the app
+    /// next runs, so no short wait is safe. This one only covers a device that never comes back.
+    static let abandonedDeletionAge: TimeInterval = 30 * 86_400
 
-    /// Deletes, with their history and photos, the posts whose delete was asked for at least
-    /// `abandonedDeletionAge` ago, by this device or another. Run at launch and with each window's
-    /// `finishDeletions`, so a delete still lands if the app was closed during the window. A request stamped
-    /// in this device's future is never swept early.
-    static func sweepDeletions(now: Date, in context: ModelContext) throws {
-        let cutoff = now.addingTimeInterval(-abandonedDeletionAge)
+    /// Deletes, with their history and photos, the posts whose delete `install` asked for at least
+    /// `undoWindow` ago, as well as those another install asked for at least `abandonedDeletionAge` ago.
+    /// Run at launch and with each window's `finishDeletions`, so a delete still lands if the app was
+    /// closed during the window. A request without an install counts as this one's. A request stamped in
+    /// this device's future is never swept early.
+    static func sweepDeletions(now: Date, install: String, in context: ModelContext) throws {
         let pending = try context.fetch(FetchDescriptor<Post>(predicate: #Predicate { $0.deletionRequestedAt != nil }))
-        for post in pending where (post.deletionRequestedAt ?? .distantFuture) <= cutoff {
-            context.delete(post)
+        for post in pending {
+            let isOwn = post.deletionRequestedBy == nil || post.deletionRequestedBy == install
+            let cutoff = now.addingTimeInterval(-(isOwn ? undoWindow : abandonedDeletionAge))
+            if (post.deletionRequestedAt ?? .distantFuture) <= cutoff { context.delete(post) }
         }
         try context.save()
     }

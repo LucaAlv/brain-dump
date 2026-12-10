@@ -59,6 +59,12 @@ extension Post {
     /// Posts not waiting to be deleted. Shared by the timeline's query and the tests.
     static let visiblePredicate = #Predicate<Post> { $0.deletionRequestedAt == nil }
 
+    /// The post with this id while it's visible. The detail screen looks its post up with it rather than
+    /// hold the model, which another device's delete can remove.
+    static func visiblePredicate(id: UUID) -> Predicate<Post> {
+        #Predicate { $0.id == id && $0.deletionRequestedAt == nil }
+    }
+
     /// The timeline's posts, newest first.
     static var visibleDescriptor: FetchDescriptor<Post> {
         FetchDescriptor(predicate: visiblePredicate, sortBy: [SortDescriptor(\.createdAt, order: .reverse)])
@@ -99,6 +105,13 @@ extension Post {
         updatedAt = now
         log(PostEvent(.edited, date: now, previousText: previous))
         try context.save()
+    }
+
+    /// Saves what was typed into a field that showed `shown`. Does nothing if the field still shows it, so
+    /// a screen left open never writes its old wording over an edit another device made meanwhile.
+    func edit(text newText: String, typedOver shown: String, now: Date, in context: ModelContext) throws {
+        guard newText != shown else { return }
+        try edit(text: newText, now: now, in: context)
     }
 
     func setKind(_ newKind: PostKind, now: Date, in context: ModelContext) throws {

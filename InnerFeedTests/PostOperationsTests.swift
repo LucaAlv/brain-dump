@@ -85,6 +85,30 @@ struct PostOperationsTests {
         #expect(post.history.map(\.kind) == [.created])
     }
 
+    // A detail screen saves what was typed into a field that showed `typedOver`. Meanwhile another device
+    // may have edited the post.
+
+    /// Leaving a detail screen nobody typed in saves nothing, so the other device's edit stays.
+    @Test func anUntouchedFieldNeverOverwritesALaterEdit() throws {
+        let post = try #require(try Post.create(text: "First wording", now: now, in: context))
+        try post.edit(text: "Edited on the Mac", now: now + 10, in: context)
+
+        try post.edit(text: "First wording", typedOver: "First wording", now: now + 20, in: context)
+        #expect(post.text == "Edited on the Mac")
+        #expect(post.history.map(\.kind) == [.created, .edited])
+        #expect(!context.hasChanges)
+    }
+
+    /// What was typed is saved, even over the other device's edit, which history keeps.
+    @Test func whatWasTypedIsSavedOverALaterEdit() throws {
+        let post = try #require(try Post.create(text: "First wording", now: now, in: context))
+        try post.edit(text: "Edited on the Mac", now: now + 10, in: context)
+
+        try post.edit(text: "Typed on the iPhone", typedOver: "First wording", now: now + 20, in: context)
+        #expect(post.text == "Typed on the iPhone")
+        #expect(post.history.last?.previousText == "Edited on the Mac")
+    }
+
     // MARK: type and star
 
     @Test func setKindChangesTheTypeAndLogsItOnlyWhenItChanges() throws {
@@ -141,6 +165,22 @@ struct PostOperationsTests {
         #expect(try visiblePosts().isEmpty)
         #expect(try allTexts() == ["Oops"])
         #expect(!context.hasChanges)
+    }
+
+    /// The detail screen looks its post up by id and closes once the lookup finds nothing: when this device
+    /// or another hides the post, or another device's delete arrives.
+    @Test func aPostLookedUpByIdIsGoneOnceHiddenOrDeleted() throws {
+        func lookUp(_ id: UUID) throws -> [String] {
+            try context.fetch(FetchDescriptor(predicate: Post.visiblePredicate(id: id))).map(\.text)
+        }
+        let shown = try #require(try Post.create(text: "Shown", now: now, in: context))
+        let hidden = try deletedPost("Hidden", requestedAt: now)
+        let gone = try #require(try Post.create(text: "Deleted on another device", now: now, in: context))
+        try deleteElsewhere(gone.id)
+
+        #expect(try lookUp(shown.id) == ["Shown"])
+        #expect(try lookUp(hidden.id).isEmpty)
+        #expect(try lookUp(gone.id).isEmpty)
     }
 
     // The window that asked for a delete finishes it once its undo window has passed.

@@ -3,29 +3,32 @@ import Security
 
 /// This install of the app, so a delete request names the one install that may finish it early
 /// (`Post.deletionRequestedBy`). A random id, never synced, kept in this device's Keychain: a backup restored
-/// onto another device, or a migration to one, doesn't carry it, so two devices never share an id.
+/// onto another device, or a migration to one, doesn't carry it, so two devices never share an id. Where
+/// the Keychain refuses, the id is kept in a file backups skip, and moved into the Keychain once it works,
+/// so the id never changes and every delete this install stamped stays its own to finish.
 nonisolated enum InstallID {
-    private static let key = "installID"
+    /// Read once per launch, so every request this run stamps names the same install.
+    static let current: String = id(keychain: DeviceKeychain(), fallback: InstallIDFile.inApplicationSupport)
 
-    static var current: String { id(keychain: DeviceKeychain(), defaults: .standard) }
-
-    static func id(keychain: some InstallIDKeychain, defaults: UserDefaults) -> String {
+    static func id(keychain: some InstallIDKeychain, fallback: some InstallIDFallback) -> String {
         switch keychain.read() {
         case .found(let id):
             return id
         case .missing:
-            let id = UUID().uuidString
+            let id = fallback.read() ?? UUID().uuidString
             if keychain.add(id) { return id }
-            return defaultsID(in: defaults)
+            // Another process of this install, such as an extension, may have added its id just before.
+            if case .found(let added) = keychain.read() { return added }
+            return fallbackID(id, in: fallback)
         case .unavailable:
-            return defaultsID(in: defaults)
+            return fallbackID(fallback.read() ?? UUID().uuidString, in: fallback)
         }
     }
 
-    private static func defaultsID(in defaults: UserDefaults) -> String {
-        if let id = defaults.string(forKey: key) { return id }
-        let id = UUID().uuidString
-        defaults.set(id, forKey: key)
+    /// The fallback's id, or `id` once the fallback keeps it.
+    private static func fallbackID(_ id: String, in fallback: some InstallIDFallback) -> String {
+        if let kept = fallback.read() { return kept }
+        fallback.write(id)
         return id
     }
 }
@@ -77,5 +80,34 @@ nonisolated struct DeviceKeychain: InstallIDKeychain {
         attributes[kSecValueData as String] = Data(id.utf8)
         attributes[kSecAttrAccessible as String] = kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly
         return SecItemAdd(attributes as CFDictionary, nil) == errSecSuccess
+    }
+}
+
+/// Where `InstallID` keeps the id while the Keychain refuses.
+nonisolated protocol InstallIDFallback {
+    func read() -> String?
+    func write(_ id: String)
+}
+
+/// The install id in a file of the app's own, which backups skip, so a backup restored onto another
+/// device doesn't bring it.
+nonisolated struct InstallIDFile: InstallIDFallback {
+    let url: URL
+
+    static var inApplicationSupport: InstallIDFile {
+        InstallIDFile(url: URL.applicationSupportDirectory.appending(path: "InstallID"))
+    }
+
+    func read() -> String? {
+        (try? String(contentsOf: url, encoding: .utf8)).flatMap { $0.isEmpty ? nil : $0 }
+    }
+
+    func write(_ id: String) {
+        try? FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
+        try? Data(id.utf8).write(to: url, options: .atomic)
+        var skipped = URLResourceValues()
+        skipped.isExcludedFromBackup = true
+        var marked = url
+        try? marked.setResourceValues(skipped)
     }
 }

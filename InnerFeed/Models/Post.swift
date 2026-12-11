@@ -136,7 +136,8 @@ extension Post {
     /// Hides the post. The request syncs, so the post is hidden on every device. Only `install`, the one
     /// asking, deletes it early: the window that asked once the undo window has passed (`finishDeletions`),
     /// or this install's next `sweepDeletions` if the app was closed first. Another device can't tell
-    /// whether the delete was undone, so it waits much longer.
+    /// whether the delete was undone, so it never deletes the post: it stays hidden there until this
+    /// install's delete, or its undo, arrives.
     func requestDeletion(now: Date, by install: String, in context: ModelContext) throws {
         deletionRequestedAt = now
         deletionRequestedBy = install

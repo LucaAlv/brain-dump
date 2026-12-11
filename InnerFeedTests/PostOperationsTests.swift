@@ -108,6 +108,17 @@ struct PostOperationsTests {
         #expect(!context.hasChanges)
     }
 
+    /// Saving trims the text, so a space or newline typed at either end is not typing: it never writes the
+    /// screen's old wording over the other device's edit.
+    @Test func whitespaceAroundAnUntouchedFieldNeverOverwritesALaterEdit() throws {
+        let post = try #require(try Post.create(text: "First wording", now: now, in: context))
+        try post.edit(text: "Edited on the Mac", now: now + 10, in: context)
+
+        try post.edit(text: "First wording \n", typedOver: "First wording", now: now + 20, in: context)
+        #expect(post.text == "Edited on the Mac")
+        #expect(post.history.map(\.kind) == [.created, .edited])
+    }
+
     /// What was typed is saved, even over the other device's edit, which history keeps.
     @Test func whatWasTypedIsSavedOverALaterEdit() throws {
         let post = try #require(try Post.create(text: "First wording", now: now, in: context))
@@ -196,6 +207,25 @@ struct PostOperationsTests {
         #expect(try lookUp(shown.id) == ["Shown"])
         #expect(try lookUp(hidden.id).isEmpty)
         #expect(try lookUp(gone.id).isEmpty)
+    }
+
+    /// When another device hides the post on screen, the detail screen closes and saves what was typed into
+    /// the hidden post, so an undo of that delete brings the post back with the typing.
+    @Test func typingSavedIntoAPostAnotherDeviceHidComesBackWithItsUndo() throws {
+        let post = try #require(try Post.create(text: "First wording", now: now, in: context))
+        try post.requestDeletion(now: now + 10, by: mac, in: context)
+
+        let hidden = try #require(try Post.withID(post.id, in: context))
+        try hidden.edit(text: "Typed on the iPhone", typedOver: "First wording", now: now + 12, in: context)
+        #expect(try Post.undoDeletion(of: post.id, in: context))
+        #expect(try visiblePosts().map(\.text) == ["Typed on the iPhone"])
+    }
+
+    /// A post another device's delete removed can't be found, so there is nothing to save into.
+    @Test func aPostDeletedElsewhereIsNotFoundById() throws {
+        let gone = try #require(try Post.create(text: "Deleted on another device", now: now, in: context))
+        try deleteElsewhere(gone.id)
+        #expect(try Post.withID(gone.id, in: context) == nil)
     }
 
     // The window that asked for a delete finishes it once its undo window has passed.

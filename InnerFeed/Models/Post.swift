@@ -68,6 +68,12 @@ extension Post {
         #Predicate { $0.id == id && $0.deletionRequestedAt == nil }
     }
 
+    /// The post with this id, hidden or not, or nil once it's deleted. The detail screen saves what was typed
+    /// into it after a delete hid it, so an undo of that delete keeps the typing.
+    static func withID(_ id: UUID, in context: ModelContext) throws -> Post? {
+        try context.fetch(FetchDescriptor<Post>(predicate: #Predicate { $0.id == id })).first
+    }
+
     /// The timeline's posts, newest first.
     static var visibleDescriptor: FetchDescriptor<Post> {
         FetchDescriptor(predicate: visiblePredicate, sortBy: [SortDescriptor(\.createdAt, order: .reverse)])
@@ -113,8 +119,14 @@ extension Post {
     /// Saves what was typed into a field that showed `shown`. Does nothing if the field still shows it, so
     /// a screen left open never writes its old wording over an edit another device made meanwhile.
     func edit(text newText: String, typedOver shown: String, now: Date, in context: ModelContext) throws {
-        guard newText != shown else { return }
+        guard Self.hasTyping(newText, over: shown) else { return }
         try edit(text: newText, now: now, in: context)
+    }
+
+    /// Whether a field that showed `shown` now holds typing of its own. Space and newlines at either end
+    /// don't count, since saving trims them.
+    static func hasTyping(_ text: String, over shown: String) -> Bool {
+        text.trimmingCharacters(in: .whitespacesAndNewlines) != shown.trimmingCharacters(in: .whitespacesAndNewlines)
     }
 
     func setKind(_ newKind: PostKind, now: Date, in context: ModelContext) throws {

@@ -67,7 +67,7 @@ final class StoreMoveTests {
         try Post.create(text: "", photos: [TestImages.noisyPhoto(width: 600, height: 600)], now: now + 2000, in: context)
 
         let deleted = try #require(try Post.create(text: "Not sure about this", now: now + 3000, in: context))
-        try deleted.requestDeletion(now: now + 3060, in: context)
+        try deleted.requestDeletion(now: now + 3060, by: "M1", in: context)
 
         for item in Self.storeItems {
             try FileManager.default.copyItem(at: scratch.appending(path: item), to: old.appending(path: item))
@@ -180,6 +180,23 @@ final class StoreMoveTests {
 
         // The next launch tries the move again.
         #expect(try launch() == seeded)
+        #expect(exists(moveRecord))
+        #expect(try contents(of: old).isEmpty)
+    }
+
+    /// A CloudKit setup that fails looks like a store that won't open. The app's open falls back to a local
+    /// store, so the move commits instead of rolling back on every launch.
+    @Test func aMovedStoreWhoseSyncFailsStillCommitsTheMove() throws {
+        struct SyncUnavailable: Error {}
+        let seeded = try seedOldStore()
+
+        let opened = try move.run { url in
+            try PostSnapshot.all(in: InnerFeedStore.open(at: url, sync: .cloudKit) { url, sync in
+                if sync == .cloudKit { throw SyncUnavailable() }
+                return try InnerFeedStore.container(at: url)
+            })
+        }
+        #expect(opened == seeded)
         #expect(exists(moveRecord))
         #expect(try contents(of: old).isEmpty)
     }

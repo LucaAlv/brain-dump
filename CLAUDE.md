@@ -28,7 +28,7 @@ Change targets, build settings, schemes and Info.plist keys in `project.yml`, th
 
 ## Model rules
 
-The store will sync through CloudKit in M2, so every model attribute is optional or has a default, every relationship is optional, and nothing uses `@Attribute(.unique)`.
+The store syncs through CloudKit's private database (`StoreSync`; simulator builds and builds without the iCloud entitlement stay local), so every model attribute is optional or has a default, every relationship is optional, and nothing uses `@Attribute(.unique)`.
 
 ## Agent skills
 

@@ -1,29 +1,37 @@
 import SwiftData
 import SwiftUI
 
-/// Runs a delete with its undo window: hides the post now, deletes it for real once the window
-/// has passed, and lets the latest delete be undone until then.
+/// Runs a window's deletes (`DeleteRequests`) on a timer: hides the post now, deletes it for real once the
+/// undo window has passed, and lets the latest delete be undone until then.
 @Observable
 final class UndoDelete {
-    private(set) var pending: Post?
-    private var sweep: Task<Void, Never>?
+    private var requests = DeleteRequests(install: InstallID.current)
+    private var timer: Task<Void, Never>?
+
+    /// The post whose delete can be undone now.
+    var pending: UUID? { requests.undoable }
 
     func delete(_ post: Post, in context: ModelContext) {
-        try? post.requestDeletion(now: .now, in: context)
-        pending = post
-        sweep?.cancel()
-        sweep = Task { [weak self] in
-            try? await Task.sleep(for: .seconds(Post.undoWindow))
-            guard !Task.isCancelled else { return }
-            try? Post.sweepDeletions(now: .now, in: context)
-            self?.pending = nil
-        }
+        try? requests.delete(post, now: .now, in: context)
+        restartTimer(in: context)
     }
 
     func undo(in context: ModelContext) {
-        guard let post = pending else { return }
-        sweep?.cancel()
-        try? post.undoDeletion(in: context)
-        pending = nil
+        timer?.cancel()
+        try? requests.undo(in: context)
+        if requests.isWaiting { restartTimer(in: context) }
+    }
+
+    /// One timer for every delete: a second delete inside the window restarts it, and when it fires it
+    /// finishes both. It holds on to this object until then, so closing the window inside the undo window
+    /// still finishes its deletes.
+    private func restartTimer(in context: ModelContext) {
+        timer?.cancel()
+        timer = Task { [self] in
+            try? await Task.sleep(for: .seconds(Post.undoWindow))
+            guard !Task.isCancelled else { return }
+            try? requests.finish(now: .now, in: context)
+            if requests.isWaiting { restartTimer(in: context) }
+        }
     }
 }

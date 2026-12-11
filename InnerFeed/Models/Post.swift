@@ -6,7 +6,15 @@ enum PostKind: String, CaseIterable, Sendable {
     case untyped, idea, learning, quote
 }
 
-/// One captured thought. Every attribute has a default so CloudKit can sync it (M2).
+/// One captured thought. Every attribute has a default so CloudKit can sync it.
+///
+/// Every attribute name here, in `PostEvent` and in `Attachment` is a CloudKit field (`CD_kindRaw`, ...),
+/// and so are the raw values stored in `kindRaw`. Once the schema is deployed to production (the first
+/// TestFlight build) they can never be renamed or removed, only added to.
+///
+/// Reserved for M3, added then with these names, following the `kindRaw` convention:
+/// - `statusRaw: String = "active"`, with the values `active`, `outdated`, `retired`, `letGo`, `actedOn`;
+/// - `nextEligibleAt: Date?`, when the feed may show the post again.
 @Model
 final class Post {
     var id: UUID = UUID()
@@ -17,6 +25,9 @@ final class Post {
     var isStarred: Bool = false
     /// Set while the delete can still be undone; the post is hidden from then on.
     var deletionRequestedAt: Date?
+    /// The install of the app that asked for the delete (`InstallID`), the only one that deletes the post
+    /// early. Nil for a request made before requests named their install.
+    var deletionRequestedBy: String?
     @Relationship(deleteRule: .cascade, inverse: \PostEvent.post) var events: [PostEvent]? = []
     @Relationship(deleteRule: .cascade, inverse: \Attachment.post) var attachments: [Attachment]? = []
 
@@ -50,6 +61,18 @@ final class Post {
 extension Post {
     /// Posts not waiting to be deleted. Shared by the timeline's query and the tests.
     static let visiblePredicate = #Predicate<Post> { $0.deletionRequestedAt == nil }
+
+    /// The post with this id while it's visible. The detail screen looks its post up with it rather than
+    /// hold the model, which another device's delete can remove.
+    static func visiblePredicate(id: UUID) -> Predicate<Post> {
+        #Predicate { $0.id == id && $0.deletionRequestedAt == nil }
+    }
+
+    /// The post with this id, hidden or not, or nil once it's deleted. The detail screen saves what was typed
+    /// into it after a delete hid it, so an undo of that delete keeps the typing.
+    static func withID(_ id: UUID, in context: ModelContext) throws -> Post? {
+        try context.fetch(FetchDescriptor<Post>(predicate: #Predicate { $0.id == id })).first
+    }
 
     /// The timeline's posts, newest first.
     static var visibleDescriptor: FetchDescriptor<Post> {
@@ -89,8 +112,21 @@ extension Post {
         let previous = text
         text = trimmed
         updatedAt = now
-        log(PostEvent(.edited, date: now, previousText: previous))
+        log(PostEvent(.edited, date: now, previousText: previous, newValue: trimmed))
         try context.save()
+    }
+
+    /// Saves what was typed into a field that showed `shown`. Does nothing if the field still shows it, so
+    /// a screen left open never writes its old wording over an edit another device made meanwhile.
+    func edit(text newText: String, typedOver shown: String, now: Date, in context: ModelContext) throws {
+        guard Self.hasTyping(newText, over: shown) else { return }
+        try edit(text: newText, now: now, in: context)
+    }
+
+    /// Whether a field that showed `shown` now holds typing of its own. Space and newlines at either end
+    /// don't count, since saving trims them.
+    static func hasTyping(_ text: String, over shown: String) -> Bool {
+        text.trimmingCharacters(in: .whitespacesAndNewlines) != shown.trimmingCharacters(in: .whitespacesAndNewlines)
     }
 
     func setKind(_ newKind: PostKind, now: Date, in context: ModelContext) throws {
@@ -109,27 +145,66 @@ extension Post {
         try context.save()
     }
 
-    /// Hides the post. It is deleted for real by `sweepDeletions` once the undo window has passed.
-    func requestDeletion(now: Date, in context: ModelContext) throws {
+    /// Hides the post. The request syncs, so the post is hidden on every device. Only `install`, the one
+    /// asking, deletes it early: the window that asked once the undo window has passed (`finishDeletions`),
+    /// or this install's next `sweepDeletions` if the app was closed first. Another device can't tell
+    /// whether the delete was undone, so it never deletes the post: it stays hidden there until this
+    /// install's delete, or its undo, arrives.
+    func requestDeletion(now: Date, by install: String, in context: ModelContext) throws {
         deletionRequestedAt = now
+        deletionRequestedBy = install
         try context.save()
     }
 
-    func undoDeletion(in context: ModelContext) throws {
-        deletionRequestedAt = nil
+    /// Shows the post with this id again if it is still waiting to be deleted. Returns false if it isn't,
+    /// as when another device's sweep deleted it meanwhile. Takes an id, not the post, so it never touches
+    /// a model that an import from another device deleted.
+    @discardableResult
+    static func undoDeletion(of id: UUID, in context: ModelContext) throws -> Bool {
+        let descriptor = FetchDescriptor<Post>(predicate: #Predicate { $0.id == id && $0.deletionRequestedAt != nil })
+        guard let post = try context.fetch(descriptor).first else { return false }
+        post.deletionRequestedAt = nil
+        post.deletionRequestedBy = nil
         try context.save()
+        return true
     }
 
     /// How long a delete can be undone.
     static let undoWindow: TimeInterval = 5
 
-    /// Deletes, with their history, the posts whose undo window has passed. Run on a timer after each
-    /// delete and at launch, so a delete still lands if the app was closed during the window.
-    static func sweepDeletions(now: Date, in context: ModelContext) throws {
+    /// Deletes, with their history and photos, those of the posts with these ids whose undo window has passed
+    /// by `now`, and returns the ids of those still inside it. For the window that asked for the deletes: it
+    /// compares its own clock with its own timestamps. Skips posts that are gone (another device deleted
+    /// them), no longer waiting (undone), unknown, or whose delete another install has asked for since.
+    @discardableResult
+    static func finishDeletions(of ids: [UUID], install: String, now: Date, in context: ModelContext) throws -> [UUID] {
+        let cutoff = now.addingTimeInterval(-undoWindow)
+        let waiting = try context.fetch(FetchDescriptor<Post>(
+            predicate: #Predicate { ids.contains($0.id) && $0.deletionRequestedAt != nil }
+        ))
+        var stillUndoable: Set<UUID> = []
+        for post in waiting where post.deletionRequestedBy == nil || post.deletionRequestedBy == install {
+            if let requested = post.deletionRequestedAt, requested <= cutoff {
+                context.delete(post)
+            } else {
+                stillUndoable.insert(post.id)
+            }
+        }
+        try context.save()
+        return ids.filter(stillUndoable.contains)
+    }
+
+    /// Deletes, with their history and photos, the posts whose delete `install` asked for at least
+    /// `undoWindow` ago. Run at launch and with each window's `finishDeletions`, so a delete still lands if
+    /// the app was closed during the window. Another install's request is left to that install: it may have
+    /// undone it without this one hearing yet, since CloudKit delivers changes late, or not until the app
+    /// next runs. A request without an install counts as this one's. A request stamped in this device's
+    /// future is never swept early.
+    static func sweepDeletions(now: Date, install: String, in context: ModelContext) throws {
         let cutoff = now.addingTimeInterval(-undoWindow)
         let pending = try context.fetch(FetchDescriptor<Post>(predicate: #Predicate { $0.deletionRequestedAt != nil }))
-        for post in pending where (post.deletionRequestedAt ?? .distantFuture) <= cutoff {
-            context.delete(post)
+        for post in pending where post.deletionRequestedBy == nil || post.deletionRequestedBy == install {
+            if (post.deletionRequestedAt ?? .distantFuture) <= cutoff { context.delete(post) }
         }
         try context.save()
     }

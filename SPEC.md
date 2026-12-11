@@ -145,14 +145,14 @@ Three stored entities. Weights and the daily set are computed, never stored.
 
 | Entity | Fields | Purpose |
 | --- | --- | --- |
-| Post | id, createdAt, updatedAt, text, kind (none, idea, learning, quote), isStarred, status (active, outdated, retired, letGo, actedOn), nextEligibleAt, deletionRequestedAt | One captured thought |
+| Post | id, createdAt, updatedAt, text, kind (untyped, idea, learning, quote), isStarred, status (active, outdated, retired, letGo, actedOn), nextEligibleAt, deletionRequestedAt, deletionRequestedBy | One captured thought |
 | Attachment | id, post, imageData (external storage), pixelWidth, pixelHeight, order | Up to 4 photos per post |
 | PostEvent | id, post, date, kind (created, edited, retyped, starred, shown, reacted), previousText, newValue | History behind belief history and feed weights |
 
 - **The daily draw is a pure function** of posts, events and the date, seeded by the date. iPhone and Mac show the same set without syncing it, and the draw is easy to test.
-- **CloudKit rules for SwiftData:** every attribute optional or defaulted, every relationship optional, no unique constraints.
+- **CloudKit rules for SwiftData:** every attribute optional or defaulted, every relationship optional, no unique constraints. Attribute names, and the raw values stored in `kind`, are CloudKit fields: once the schema is in CloudKit's production environment (the first TestFlight build), they can be added to but never renamed or removed.
 - **Photos** are downscaled to 2048 px on the long edge before saving, and stored as external data so CloudKit syncs them as assets.
-- **Delete** sets `deletionRequestedAt` and hides the post. A sweep deletes it for real 5 seconds later, or on the next launch if the app was closed first. Undo clears the flag. The post's events and attachments go with it.
+- **Delete** sets `deletionRequestedAt` and `deletionRequestedBy`, a random id for this install of the app that never syncs, and hides the post on every device. Only that install deletes it for real: 5 seconds later, or on its next launch if the app was closed first. Other devices can't tell whether the delete was undone, so they never delete it themselves: the post stays hidden there until that install's delete, or its undo, arrives. Undo clears both fields. The post's events and attachments go with it.
 
 ## Stack and architecture
 

@@ -25,7 +25,7 @@ struct TimelineView: View {
                 }
             }
             .navigationTitle("Inner Feed")
-            .navigationDestination(for: Post.self) { PostDetailView(post: $0) }
+            .navigationDestination(for: UUID.self) { PostDetailView(id: $0) }
             .safeAreaInset(edge: .bottom) { bottomBar }
             .sheet(isPresented: composing) { ComposerView(window: window) }
         }
@@ -38,7 +38,7 @@ struct TimelineView: View {
         .onDisappear { router.windowClosed(window) }
         // Runs after the sheet has seen the flag change, so a retried open reaches it as a new `true`.
         .onChange(of: router.isComposing(in: window)) { router.retryPendingOpen() }
-        .task { try? Post.sweepDeletions(now: .now, in: context) }
+        .task { try? Post.sweepDeletions(now: .now, install: InstallID.current, in: context) }
     }
 
     private var list: some View {
@@ -46,7 +46,7 @@ struct TimelineView: View {
             ForEach(TimelineDay.group(posts)) { day in
                 Section(Self.title(for: day.day)) {
                     ForEach(day.posts) { post in
-                        NavigationLink(value: post) { PostRow(post: post) }
+                        NavigationLink(value: post.id) { PostRow(post: post) }
                             .swipeActions(edge: .leading) { starButton(post).tint(.yellow) }
                             .swipeActions(edge: .trailing) { deleteButton(post) }
                             .contextMenu {

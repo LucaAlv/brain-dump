@@ -5,6 +5,8 @@ import SwiftUI
 struct InnerFeedApp: App {
     @State private var container: ModelContainer?
 
+    init() { StoreSync.startWatching() }
+
     var body: some Scene {
         WindowGroup {
             if let container {

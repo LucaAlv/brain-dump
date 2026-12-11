@@ -2,20 +2,47 @@ import SwiftData
 import SwiftUI
 
 /// One post, editable in place. Text edits are saved when you leave the screen or the app.
+///
+/// The post is looked up by id, so an edit or delete from another device reaches the open screen: a new text
+/// replaces the field while you have not typed in it, and the screen closes once the post is deleted or hidden
+/// for its undo window. What you typed is saved into a hidden post, so an undo of that delete keeps it.
 struct PostDetailView: View {
     @Environment(\.modelContext) private var context
     @Environment(\.dismiss) private var dismiss
     @Environment(\.scenePhase) private var scenePhase
     @Environment(UndoDelete.self) private var undoDelete
-    let post: Post
-    @State private var text: String
+    private let id: UUID
+    @Query private var live: [Post]
+    @State private var text = ""
+    /// The text the field last showed from the store, which tells your typing apart from an edit that synced in.
+    @State private var shown = ""
 
-    init(post: Post) {
-        self.post = post
-        _text = State(initialValue: post.text)
+    init(id: UUID) {
+        self.id = id
+        _live = Query(filter: Post.visiblePredicate(id: id))
     }
 
     var body: some View {
+        Group {
+            if let post = live.first { content(post) }
+        }
+        .onChange(of: live.first?.text, initial: true) { _, stored in
+            // Take a new text only while you haven't typed, and only if it differs from the field beyond the
+            // space a save trims, so your own save never strips a space you just typed.
+            guard let stored, !Post.hasTyping(text, over: shown), Post.hasTyping(stored, over: text) else { return }
+            text = stored
+            shown = stored
+        }
+        .onChange(of: live.isEmpty, initial: true) { _, gone in
+            if gone { dismiss() }
+        }
+        .onDisappear(perform: commit)
+        .onChange(of: scenePhase) { _, phase in
+            if phase != .active { commit() }
+        }
+    }
+
+    private func content(_ post: Post) -> some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 20) {
                 TextField(post.photos.isEmpty ? "Text" : "Add a caption", text: $text, axis: .vertical)
@@ -65,20 +92,19 @@ struct PostDetailView: View {
             ToolbarItem {
                 Button(role: .destructive) {
                     commit()
+                    // Hiding the post empties `live`, which closes the screen.
                     undoDelete.delete(post, in: context)
-                    dismiss()
                 } label: {
                     Label("Delete", systemImage: "trash")
                 }
             }
         }
-        .onDisappear(perform: commit)
-        .onChange(of: scenePhase) { _, phase in
-            if phase != .active { commit() }
-        }
     }
 
+    /// Saves what you typed, if anything, into the post while it's still stored, hidden or not.
     private func commit() {
-        try? post.edit(text: text, now: .now, in: context)
+        guard let post = live.first ?? (try? Post.withID(id, in: context)) else { return }
+        try? post.edit(text: text, typedOver: shown, now: .now, in: context)
+        shown = text
     }
 }

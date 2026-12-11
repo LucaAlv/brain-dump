@@ -30,13 +30,23 @@ targets:
             CFBundleURLSchemes: [innerfeed]
         CFBundleShortVersionString: $(MARKETING_VERSION)
         CFBundleVersion: $(CURRENT_PROJECT_VERSION)
+        # CloudKit's silent pushes wake the iPhone app to bring other devices' changes in. The Mac ignores it.
+        UIBackgroundModes: [remote-notification]
     # The store lives in the App Group container so extensions can share it. The `group.` identifier
-    # works for both the iPhone and the Mac app.
+    # works for both the iPhone and the Mac app. It syncs through the iCloud container's private
+    # database (StoreSync), with the pushes that announce changes: `aps-environment` is the iPhone's key,
+    # `com.apple.developer.aps-environment` the Mac's.
     entitlements:
       path: InnerFeed/InnerFeed.entitlements
       properties:
         com.apple.security.application-groups:
           - group.de.lucaveh.InnerFeed
+        com.apple.developer.icloud-container-identifiers:
+          - iCloud.de.lucaveh.InnerFeed
+        com.apple.developer.icloud-services:
+          - CloudKit
+        aps-environment: development
+        com.apple.developer.aps-environment: development
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: de.lucaveh.InnerFeed

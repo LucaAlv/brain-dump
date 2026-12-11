@@ -2,8 +2,7 @@ import Foundation
 import Testing
 
 /// Which id this install names in its delete requests (`InstallID`): one kept in this device's Keychain,
-/// which no backup or migration carries to another device, or in a fallback file backups skip where the
-/// Keychain refuses. The id never changes, so every request this install stamped stays its own.
+/// which no backup or migration carries to another device, or in defaults where the Keychain refuses.
 @Suite("Install id")
 final class InstallIDTests {
     /// A Keychain that holds at most one id, and can refuse reads and writes as an unsigned build's does.
@@ -11,8 +10,6 @@ final class InstallIDTests {
         var stored: String?
         var refuses = false
         var refusesWrites = false
-        /// An id another process of this install adds just before this one tries, as the share extension may.
-        var addedElsewhere: String?
 
         func read() -> InstallIDKeychainRead {
             if refuses { return .unavailable }
@@ -21,69 +18,42 @@ final class InstallIDTests {
 
         func add(_ id: String) -> Bool {
             guard !refuses, !refusesWrites else { return false }
-            if let other = addedElsewhere { stored = other; return false }
             stored = id
             return true
         }
     }
 
-    final class FakeFallback: InstallIDFallback {
-        var stored: String?
-        func read() -> String? { stored }
-        func write(_ id: String) { stored = id }
-    }
-
+    let suite = "InstallIDTests-\(UUID().uuidString)"
+    let defaults: UserDefaults
     let keychain = FakeKeychain()
-    let fallback = FakeFallback()
 
-    func id() -> String { InstallID.id(keychain: keychain, fallback: fallback) }
+    init() throws { defaults = try #require(UserDefaults(suiteName: suite)) }
+
+    deinit { UserDefaults.standard.removePersistentDomain(forName: suite) }
+
+    func id() -> String { InstallID.id(keychain: keychain, defaults: defaults) }
 
     @Test func anIdInTheKeychainIsUsedAsItIs() {
         keychain.stored = "Keychain id"
         #expect(id() == "Keychain id")
     }
 
-    @Test func aNewInstallMakesAnIdAndKeepsItInTheKeychain() {
+    /// A backup restored onto a second device brings the first device's defaults, so an id found there is
+    /// never moved into the Keychain.
+    @Test func aDeviceWithoutAKeychainIdMakesItsOwn() {
+        defaults.set("Restored from a backup", forKey: "installID")
         let made = id()
+        #expect(made != "Restored from a backup")
         #expect(keychain.stored == made)
         #expect(id() == made)
     }
 
     @Test(arguments: [true, false])
-    func whereTheKeychainRefusesTheIdIsKeptInTheFallback(readsToo: Bool) {
+    func whereTheKeychainRefusesTheIdIsKeptInDefaults(readsToo: Bool) {
         keychain.refuses = readsToo
         keychain.refusesWrites = true
         let kept = id()
-        #expect(fallback.stored == kept)
+        #expect(defaults.string(forKey: "installID") == kept)
         #expect(id() == kept)
-    }
-
-    /// The Keychain refused at one launch, so this install stamped its deletes with the fallback id, and
-    /// works at the next: it takes that id, so those deletes are still this install's to finish.
-    @Test func aKeychainThatRefusedOnceTakesTheIdUsedMeanwhile() {
-        keychain.refuses = true
-        let meanwhile = id()
-        keychain.refuses = false
-        #expect(id() == meanwhile)
-        #expect(keychain.stored == meanwhile)
-    }
-
-    /// Another process of this install added its id first, so this one's add finds the item taken.
-    @Test func anAddThatFindsAnIdAddedMeanwhileUsesIt() {
-        keychain.addedElsewhere = "Added by the extension"
-        #expect(id() == "Added by the extension")
-        #expect(fallback.stored == nil)
-    }
-
-    /// A backup restored onto another device must not bring this device's fallback id.
-    @Test func theFallbackFileKeepsTheIdAndBackupsSkipIt() throws {
-        let folder = FileManager.default.temporaryDirectory.appending(path: "InstallIDTests-\(UUID().uuidString)")
-        defer { try? FileManager.default.removeItem(at: folder) }
-        let file = InstallIDFile(url: folder.appending(path: "InstallID"))
-        #expect(file.read() == nil)
-
-        file.write("Fallback id")
-        #expect(file.read() == "Fallback id")
-        #expect(try file.url.resourceValues(forKeys: [.isExcludedFromBackupKey]).isExcludedFromBackup == true)
     }
 }

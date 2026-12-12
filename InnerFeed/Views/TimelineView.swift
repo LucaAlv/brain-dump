@@ -12,6 +12,26 @@ struct TimelineView: View {
     @State private var window = UUID()
 
     var body: some View {
+        layout
+            .environment(undoDelete)
+            .onOpenURL { router.handle($0, in: window) }
+            .onAppear { router.windowBecameActive(window) }
+            .onChange(of: appearsActive) { _, active in
+                if active { router.windowBecameActive(window) }
+        
+    }
+        .onDisappear { router.windowClosed(window) }
+        // Runs after the sheet has seen the flag change, so a retried open reaches it as a new `true`.
+        .onChange(of: router.isComposing(in: window)) { router.retryPendingOpen() }
+        .task { try? Post.sweepDeletions(now: .now, install: InstallID.current, in: context) }
+    }
+
+    #if os(macOS)
+    private var layout: some View {
+        MacTimelineView(posts: posts, window: window, composing: composing)
+    }
+    #else
+    private var layout: some View {
         NavigationStack {
             Group {
                 if posts.isEmpty {
@@ -29,16 +49,6 @@ struct TimelineView: View {
             .safeAreaInset(edge: .bottom) { bottomBar }
             .sheet(isPresented: composing) { ComposerView(window: window) }
         }
-        .environment(undoDelete)
-        .onOpenURL { router.handle($0, in: window) }
-        .onAppear { router.windowBecameActive(window) }
-        .onChange(of: appearsActive) { _, active in
-            if active { router.windowBecameActive(window) }
-        }
-        .onDisappear { router.windowClosed(window) }
-        // Runs after the sheet has seen the flag change, so a retried open reaches it as a new `true`.
-        .onChange(of: router.isComposing(in: window)) { router.retryPendingOpen() }
-        .task { try? Post.sweepDeletions(now: .now, install: InstallID.current, in: context) }
     }
 
     private var list: some View {
@@ -67,18 +77,7 @@ struct TimelineView: View {
     private var bottomBar: some View {
         VStack(spacing: 10) {
             if undoDelete.pending != nil {
-                HStack {
-                    Text("Post deleted")
-                    Spacer()
-                    Button("Undo") {
-                        withAnimation { undoDelete.undo(in: context) }
-                    }
-                    .fontWeight(.semibold)
-                }
-                .padding(.horizontal, 18)
-                .padding(.vertical, 12)
-                .background(.regularMaterial, in: .capsule)
-                .transition(.move(edge: .bottom).combined(with: .opacity))
+                UndoCapsule()
             }
             Button {
                 router.openComposer(in: window)
@@ -103,6 +102,8 @@ struct TimelineView: View {
         .animation(.snappy, value: undoDelete.pending != nil)
     }
 
+    #endif
+
     private var composing: Binding<Bool> {
         Binding(
             get: { router.isComposing(in: window) },
@@ -110,6 +111,7 @@ struct TimelineView: View {
         )
     }
 
+    #if os(iOS)
     private func starButton(_ post: Post) -> some View {
         Button {
             try? post.setStarred(!post.isStarred, now: .now, in: context)
@@ -130,10 +132,33 @@ struct TimelineView: View {
         Binding(get: { post.kind }, set: { try? post.setKind($0, now: .now, in: context) })
     }
 
+    #endif
+
     static func title(for day: Date, calendar: Calendar = .current) -> String {
         if calendar.isDateInToday(day) { return "Today" }
         if calendar.isDateInYesterday(day) { return "Yesterday" }
         return day.formatted(.dateTime.weekday(.wide).day().month(.wide))
+    }
+}
+
+/// "Post deleted · Undo", shown while the latest delete can be undone.
+struct UndoCapsule: View {
+    @Environment(\.modelContext) private var context
+    @Environment(UndoDelete.self) private var undoDelete
+
+    var body: some View {
+        HStack {
+            Text("Post deleted")
+            Spacer()
+            Button("Undo") {
+                withAnimation { undoDelete.undo(in: context) }
+            }
+            .fontWeight(.semibold)
+        }
+        .padding(.horizontal, 18)
+        .padding(.vertical, 12)
+        .background(.regularMaterial, in: .capsule)
+        .transition(.move(edge: .bottom).combined(with: .opacity))
     }
 }
 

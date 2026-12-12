@@ -63,8 +63,36 @@ targets:
         INFOPLIST_KEY_UILaunchScreen_Generation: YES
         INFOPLIST_KEY_UISupportedInterfaceOrientations_iPad: "UIInterfaceOrientationPortrait UIInterfaceOrientationPortraitUpsideDown UIInterfaceOrientationLandscapeLeft UIInterfaceOrientationLandscapeRight"
         INFOPLIST_KEY_UISupportedInterfaceOrientations_iPhone: "UIInterfaceOrientationPortrait"
+    dependencies:
+      # The lock-screen widget and Control Center control. iPhone and iPad only: the Mac build
+      # (CI, CODE_SIGNING_ALLOWED=NO) has no WidgetKit controls.
+      - target: InnerFeedWidgets
+        destinationFilters: [iOS]
     scheme:
       testTargets: [InnerFeedTests]
+  # The lock-screen widget and Control Center control that open the composer. Static: they never
+  # read the store, so they need no App Group. They compile in the open-composer intent and its
+  # router by file, so the rest of `InnerFeed/Intents` and `InnerFeed/Support` stays out.
+  InnerFeedWidgets:
+    type: app-extension
+    platform: iOS
+    sources:
+      - path: InnerFeedWidgets
+      - path: InnerFeed/Intents/OpenComposerIntent.swift
+      - path: InnerFeed/Support/ComposerRouter.swift
+    info:
+      path: InnerFeedWidgets/Info.plist
+      properties:
+        NSExtension:
+          NSExtensionPointIdentifier: com.apple.widgetkit-extension
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: de.lucaveh.InnerFeed.Widgets
+        INFOPLIST_KEY_CFBundleDisplayName: Inner Feed
+        GENERATE_INFOPLIST_FILE: YES
+        TARGETED_DEVICE_FAMILY: "1,2"
+        CODE_SIGN_STYLE: Automatic
+        SKIP_INSTALL: YES
   # Hostless: compiles the models and support code directly instead of launching the app, so the
   # tests need no test host and run on both iOS and macOS.
   InnerFeedTests:

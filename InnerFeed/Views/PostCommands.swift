@@ -25,7 +25,7 @@ extension FocusedValues {
 }
 
 #if os(macOS)
-/// The Mac's menu commands: File ▸ New Post and the Post menu.
+/// The Mac's menu commands: File ▸ New Post, the Post menu and Window ▸ Inner Feed.
 struct InnerFeedCommands: Commands {
     @Environment(\.openWindow) private var openWindow
     @FocusedValue(\.postCommands) private var post
@@ -40,6 +40,11 @@ struct InnerFeedCommands: Commands {
             }
             .keyboardShortcut("n")
             .disabled(!storeLoaded)
+        }
+        CommandGroup(before: .windowList) {
+            // SwiftUI lists no item for the one Window scene, so after ⌘W the menus had no way back to it.
+            Button("Inner Feed") { openWindow(id: InnerFeedApp.timelineWindow) }
+            Divider()
         }
         CommandMenu("Post") {
             let state = post?.state ?? PostMenuState(hasSelection: false, isComposing: false, isEditingText: false)

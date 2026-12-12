@@ -36,7 +36,8 @@ struct MacTimelineView: View {
             detailColumn
         }
         .navigationTitle("Inner Feed")
-        .sheet(isPresented: $composing) {
+        // The list keeps the keyboard after the composer closes, so ↓ and the Post shortcuts work at once.
+        .sheet(isPresented: $composing, onDismiss: { focus = .list }) {
             ComposerView(window: window, onPost: { scrollTarget = $0 })
                 .frame(minWidth: MacLayout.composerMinSize.width, minHeight: MacLayout.composerMinSize.height)
         }
@@ -50,6 +51,8 @@ struct MacTimelineView: View {
             }
         }
         .onAppear {
+            // defaultFocus alone leaves the window with no focused view at launch; ↓ would do nothing.
+            Task { if focus == nil { focus = .list } }
             undoDelete.onRestore = { id in
                 selection = id
                 focus = .list

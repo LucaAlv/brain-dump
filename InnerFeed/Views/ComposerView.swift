@@ -147,6 +147,12 @@ struct ComposerView: View {
                 }
                 .disabled(photos.pickerLimit == 0)
                 #if os(macOS)
+                // The Mac draws the picker as a bordered button; plain keeps it in line with the icons beside it.
+                .buttonStyle(.plain)
+                .foregroundStyle(Color.accentColor)
+                .help("Photos")
+                #endif
+                #if os(macOS)
                 Button {
                     choosingFiles = true
                 } label: {

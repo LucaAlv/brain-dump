@@ -126,6 +126,9 @@ struct ComposerView: View {
                                     .font(.title3)
                             }
                             .buttonStyle(.plain)
+                            // Until a new picker selection loads, the tiles' picker indexes are the old
+                            // selection's, so removing one would drop the wrong item or run past the end.
+                            .disabled(loadsInFlight > 0)
                             .padding(4)
                             .accessibilityLabel("Remove photo")
                         }

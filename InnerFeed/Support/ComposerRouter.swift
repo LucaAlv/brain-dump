@@ -57,7 +57,8 @@ import Observation
 
     /// Opens the composer for the compose URL. Returns false, changing nothing, for any other URL.
     @discardableResult func handle(_ url: URL, in window: UUID) -> Bool {
-        guard url.scheme?.lowercased() == Self.composeURL.scheme, url.host() == Self.composeURL.host()
+        guard url.scheme?.lowercased() == Self.composeURL.scheme, url.host()?.lowercased() == Self.composeURL.host(),
+              url.path().isEmpty, url.port == nil, url.user() == nil
         else { return false }
         openComposer(in: window)
         return true

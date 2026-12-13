@@ -63,3 +63,9 @@ A tap sent straight after the swipe arrives before the undo bar can be hit.
 - Change the type from the detail chips and from the row's context menu.
 - Delete by swipe and undo it. Delete from the detail view and kill the app inside the window: the post stays hidden, and the next launch after the window removes it and its events from the store.
 - Post photos: the picker allows at most 4, and removing one from the composer should work. Stored files should be JPEG with the long edge at most 2048 px and no `{GPS}` metadata.
+
+## On the Mac
+
+Run `scripts/mac-local-check.sh --open`. It builds a sandboxed copy under bundle id `de.lucaveh.InnerFeed.localcheck`, launches it and prints the `.app` path. The copy keeps its data in `~/Library/Containers/de.lucaveh.InnerFeed.localcheck` and never touches the real App Group or iCloud data. Delete that folder for an empty store. The store is at `Data/Library/Application Support/InnerFeed.store` inside it.
+
+Driving it means taking over the user's screen, so run `/screen-handover` first: it asks for every grant at once and agrees a time window with the user.

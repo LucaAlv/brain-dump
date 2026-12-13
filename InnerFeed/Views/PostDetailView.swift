@@ -11,16 +11,31 @@ struct PostDetailView: View {
     @Environment(\.dismiss) private var dismiss
     @Environment(\.scenePhase) private var scenePhase
     @Environment(UndoDelete.self) private var undoDelete
+    @Environment(\.undoManager) private var undoManager
     private let id: UUID
     @Query private var live: [Post]
     @State private var text = ""
     /// The text the field last showed from the store, which tells your typing apart from an edit that synced in.
     @State private var shown = ""
 
+    #if os(macOS)
+    /// The window's focus, so Return or ⌘E can focus the text and Esc can hand focus back to the list.
+    private var focus: FocusState<MacFocus?>.Binding
+    /// Set to this post's id to focus its text once it is showing.
+    @Binding private var editRequest: UUID?
+
+    init(id: UUID, focus: FocusState<MacFocus?>.Binding, editRequest: Binding<UUID?>) {
+        self.id = id
+        self.focus = focus
+        _editRequest = editRequest
+        _live = Query(filter: Post.visiblePredicate(id: id))
+    }
+    #else
     init(id: UUID) {
         self.id = id
         _live = Query(filter: Post.visiblePredicate(id: id))
     }
+    #endif
 
     var body: some View {
         Group {
@@ -33,14 +48,122 @@ struct PostDetailView: View {
             text = stored
             shown = stored
         }
+        #if os(macOS)
+        // No dismiss() here: in a window's root view it closes the window. The timeline's selection moves on.
+        .onChange(of: editRequest, initial: true) { _, request in
+            guard request == id, !live.isEmpty else { return }
+            editRequest = nil
+            // The field may have only just appeared; focus it on the next update.
+            Task { focus.wrappedValue = .editor }
+        }
+        .onChange(of: focus.wrappedValue) { old, new in
+            if old == .editor, new != .editor { commit() }
+        }
+        // Quitting while typing neither takes focus from the field nor reliably runs onDisappear.
+        .onReceive(NotificationCenter.default.publisher(for: NSApplication.willTerminateNotification)) { _ in commit() }
+        #else
         .onChange(of: live.isEmpty, initial: true) { _, gone in
             if gone { dismiss() }
         }
+        #endif
         .onDisappear(perform: commit)
         .onChange(of: scenePhase) { _, phase in
             if phase != .active { commit() }
         }
     }
+
+    #if os(macOS)
+    private func content(_ post: Post) -> some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: 20) {
+                editor(post)
+
+                ForEach(Array(post.photos.enumerated()), id: \.element.id) { index, photo in
+                    if let image = Thumbnail.image(
+                        for: photo.imageData, key: photo.id.uuidString, maxPixelSize: MacLayout.detailPhotoPixels
+                    ) {
+                        Image(decorative: image, scale: 1)
+                            .resizable()
+                            .scaledToFit()
+                            .frame(maxHeight: MacLayout.detailPhotoMaxHeight, alignment: .leading)
+                            .clipShape(.rect(cornerRadius: 10))
+                            .accessibilityElement()
+                            .accessibilityLabel("Photo \(index + 1) of \(post.photos.count)")
+                    }
+                }
+
+                KindChips(kind: Binding(get: { post.kind }, set: { kind in
+                    save("retype") { try post.setKind(kind, now: .now, in: context) }
+                }))
+
+                VStack(alignment: .leading, spacing: 4) {
+                    Text("Posted \(post.createdAt.formatted(date: .complete, time: .shortened))")
+                    if let edited = post.lastEditedAt {
+                        Text("Edited \(edited.formatted(date: .abbreviated, time: .shortened))")
+                    }
+                }
+                .font(.footnote)
+                .foregroundStyle(.secondary)
+            }
+            .frame(maxWidth: MacLayout.detailMaxWidth, alignment: .leading)
+            .padding(MacLayout.detailPadding)
+            .frame(maxWidth: .infinity, alignment: .leading)
+        }
+        .toolbar {
+            ToolbarItemGroup(placement: .primaryAction) {
+                Button {
+                    save("star") { try post.setStarred(!post.isStarred, now: .now, in: context) }
+                } label: {
+                    Label(post.isStarred ? "Unstar" : "Star", systemImage: post.isStarred ? "star.fill" : "star")
+                }
+                .help(post.isStarred ? "Unstar (⌘D)" : "Star (⌘D)")
+                Button {
+                    commit()
+                    withAnimation { undoDelete.delete(post, in: context, undoManager: undoManager) }
+                } label: {
+                    Label("Delete", systemImage: "trash")
+                }
+                .help("Delete (⌘⌫)")
+            }
+        }
+    }
+
+    /// The post's text: reads as plain text, with a faint background only while you edit it. Return adds a
+    /// line; Esc saves and goes back to the list.
+    private func editor(_ post: Post) -> some View {
+        let editing = focus.wrappedValue == .editor
+        return TextEditor(text: $text)
+            .font(.title3)
+            .scrollContentBackground(.hidden)
+            .scrollDisabled(true)
+            .focused(focus, equals: .editor)
+            .onExitCommand {
+                commit()
+                focus.wrappedValue = .list
+            }
+            .overlay(alignment: .topLeading) {
+                if text.isEmpty {
+                    Text(post.photos.isEmpty ? "Text" : "Add a caption")
+                        .font(.title3)
+                        .foregroundStyle(.tertiary)
+                        .padding(.leading, 5)
+                        .allowsHitTesting(false)
+                }
+            }
+            .padding(6)
+            .background(editing ? AnyShapeStyle(.quaternary) : AnyShapeStyle(.clear), in: .rect(cornerRadius: 8))
+            .padding(-6)
+            .accessibilityLabel(post.photos.isEmpty ? "Text" : "Caption")
+    }
+
+    private func save(_ operation: String, _ change: () throws -> Void) {
+        do {
+            try change()
+        } catch {
+            AppLog.failure(AppLog.save, operation, reason: "saveFailed", error: error)
+        }
+    }
+    #else
 
     private func content(_ post: Post) -> some View {
         ScrollView {
@@ -101,10 +224,21 @@ struct PostDetailView: View {
         }
     }
 
+    #endif
+
     /// Saves what you typed, if anything, into the post while it's still stored, hidden or not.
     private func commit() {
+        #if os(macOS)
+        do {
+            guard let post = try live.first ?? Post.withID(id, in: context) else { return }
+            try post.edit(text: text, typedOver: shown, now: .now, in: context)
+        } catch {
+            AppLog.failure(AppLog.save, "editText", reason: "saveFailed", error: error)
+        }
+        #else
         guard let post = live.first ?? (try? Post.withID(id, in: context)) else { return }
         try? post.edit(text: text, typedOver: shown, now: .now, in: context)
+        #endif
         shown = text
     }
 }

@@ -8,6 +8,8 @@ import UniformTypeIdentifiers
 nonisolated struct PreparedPhoto: Sendable {
     static let maxLongEdge = 2048
 
+    /// Tells photos apart in the composer, so two of the same size never share a thumbnail.
+    let id = UUID()
     let data: Data
     let pixelWidth: Int
     let pixelHeight: Int

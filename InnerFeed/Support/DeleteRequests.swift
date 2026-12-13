@@ -26,12 +26,15 @@ struct DeleteRequests {
         try post.requestDeletion(now: now, by: install, in: context)
     }
 
-    /// Shows the latest deleted post again, if it's still waiting. The earlier deletes still finish.
-    mutating func undo(in context: ModelContext) throws {
-        guard let id = undoable else { return }
+    /// Shows the latest deleted post again, if it's still waiting, and returns its id. The earlier deletes
+    /// still finish. Returns nil when there was nothing to undo or the post is gone, as when another device
+    /// deleted it meanwhile.
+    @discardableResult
+    mutating func undo(in context: ModelContext) throws -> UUID? {
+        guard let id = undoable else { return nil }
         undoable = nil
         waiting.removeAll { $0 == id }
-        try Post.undoDeletion(of: id, in: context)
+        return try Post.undoDeletion(of: id, in: context) ? id : nil
     }
 
     /// Deletes the posts whose undo window has passed, and sweeps what this install left behind. A delete

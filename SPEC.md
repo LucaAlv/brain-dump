@@ -65,7 +65,7 @@ Every entry point opens the same composer with the keyboard already up, or saves
 
 - Cursor in the text field on open; typing and one tap on Save is the whole flow.
 - Multi-line text with no length limit, designed for 1 to 10 lines.
-- Up to 4 photos from the camera or library.
+- Up to 4 photos from the camera or library. On the Mac, also from Choose Files… or by dropping images on the composer.
 - One optional row of type chips: Idea, Learning, Quote. Default is no type.
 - An optional star. Dismissing with text present keeps a draft.
 - Dictation uses the system keyboard microphone; no custom voice recording in v1.
@@ -88,6 +88,7 @@ The timeline is the raw record; the evening sift is the two-minute pass where po
 - Filter by Idea, Learning, Quote or Starred, plus full-text search.
 - Tap a post to edit its text, type or star. Edits keep the original creation time.
 - Swipe to star, set a type, or delete. Delete offers undo for 5 seconds.
+- On the Mac, one window shows the timeline as a list beside the selected post. ⌘N opens the composer, and the Post menu acts on the selected post from the keyboard: Edit Text (⌘E), type (⌘1 Idea, ⌘2 Learning, ⌘3 Quote, ⌘0 No type), Star (⌘D) and Delete (⌘⌫). ⌘Z undoes a delete within those 5 seconds.
 
 **Evening sift.** A guided pass over today's posts, meant for after you have written your journal.
 

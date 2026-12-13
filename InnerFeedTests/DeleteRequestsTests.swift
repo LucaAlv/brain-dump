@@ -84,4 +84,20 @@ struct DeleteRequestsTests {
         try requests.finish(now: now + 6, in: context)
         #expect(try allTexts().isEmpty)
     }
+
+    @Test mutating func undoReturnsTheRestoredPost() throws {
+        let oops = try post("Oops")
+        try requests.delete(oops, now: now, in: context)
+        #expect(try requests.undo(in: context) == oops.id)
+        #expect(try requests.undo(in: context) == nil)
+    }
+
+    /// Another device's sweep deleted it meanwhile: nothing comes back, and the timeline selects nothing.
+    @Test mutating func undoReturnsNilWhenThePostWasDeletedMeanwhile() throws {
+        let oops = try post("Oops")
+        try requests.delete(oops, now: now, in: context)
+        context.delete(oops)
+        try context.save()
+        #expect(try requests.undo(in: context) == nil)
+    }
 }

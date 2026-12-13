@@ -27,6 +27,15 @@ struct PreparedPhotoTests {
         #expect(PreparedPhoto(imageData: Data("not a photo".utf8)) == nil)
     }
 
+    // Value: protects=two identical photos get separate composer tiles and ids; fails_when=id is derived from data, size or a constant; why_new=ComposerPhotos tests compare ids that would match anyway; seam=none; no_claim=SwiftUI thumbnail identity
+    /// The same picture added twice is two photos in the composer, each with its own tile.
+    @Test func twoPhotosFromTheSameDataAreToldApart() throws {
+        let data = try TestImages.png(width: 4, height: 4)
+        let first = try #require(PreparedPhoto(imageData: data))
+        let second = try #require(PreparedPhoto(imageData: data))
+        #expect(first.id != second.id)
+    }
+
     // MARK: helpers
 
     func decode(_ data: Data) throws -> (type: String?, width: Int?, height: Int?) {

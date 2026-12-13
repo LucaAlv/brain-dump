@@ -93,4 +93,20 @@ struct UndoDeleteTests {
         undoManager.undo()
         #expect(restored.isEmpty)
     }
+
+    // Value: protects=iPhone's capsule delete/undo with no UndoManager; fails_when=the Support move or undo-manager code breaks the nil-manager path; why_new=every test here passes an UndoManager; seam=none; no_claim=the 5 s timer
+    /// The iPhone has no Edit menu: the delete waits for the capsule's Undo, which brings it back.
+    @Test func withoutAnUndoManagerTheCapsuleStillUndoes() throws {
+        let oops = try post("Oops")
+        var restored: [UUID] = []
+        undoDelete.onRestore = { restored.append($0) }
+        undoDelete.delete(oops, in: context)
+        #expect(undoDelete.pending == oops.id)
+        #expect(try visibleTexts().isEmpty)
+
+        undoDelete.undo(in: context)
+        #expect(undoDelete.pending == nil)
+        #expect(try visibleTexts() == ["Oops"])
+        #expect(restored == [oops.id])
+    }
 }

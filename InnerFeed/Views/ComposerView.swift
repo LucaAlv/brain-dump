@@ -72,6 +72,7 @@ struct ComposerView: View {
                 }
             }
             .onChange(of: pickerItems) { _, items in
+                photos.pickerSelectionChanged()
                 Task { await load(items) }
             }
             .task { focused = true }
@@ -126,9 +127,9 @@ struct ComposerView: View {
                                     .font(.title3)
                             }
                             .buttonStyle(.plain)
-                            // Until a new picker selection loads, the tiles' picker indexes are the old
-                            // selection's, so removing one would drop the wrong item or run past the end.
-                            .disabled(loadsInFlight > 0)
+                            .disabled(!photos.canRemove(at: index))
+                            // The icon's own colours hide the usual disabled dimming.
+                            .opacity(photos.canRemove(at: index) ? 1 : 0.4)
                             .padding(4)
                             .accessibilityLabel("Remove photo")
                         }

@@ -51,16 +51,18 @@ struct InnerFeedCommands: Commands {
             Button("Edit Text") { post?.edit() }
                 .keyboardShortcut("e")
                 .disabled(!state.canAct)
-            Menu("Type") {
+            // A section, not a Type submenu: SwiftUI builds a submenu's items only once it is first opened,
+            // so ⌘1–⌘3 and ⌘0 did nothing until then.
+            Section("Type") {
                 ForEach(Self.typeKeys, id: \.kind) { option in
                     Toggle(option.kind.label, isOn: Binding(
                         get: { post?.kind == option.kind },
                         set: { _ in post?.setKind(option.kind) }
                     ))
                     .keyboardShortcut(option.key)
+                    .disabled(!state.canAct)
                 }
             }
-            .disabled(!state.canAct)
             Button(post?.isStarred == true ? "Unstar" : "Star") { post?.toggleStar() }
                 .keyboardShortcut("d")
                 .disabled(!state.canAct)

@@ -34,7 +34,14 @@ enum InnerFeedStore {
             }
         }
         #endif
+        #if MAC_LOCAL_CHECK
+        // Only in scripts/mac-local-check.sh's build, signed without the App Group entitlement: macOS still
+        // returns the group's path there, and the sandbox refuses it. That build keeps its store in its own
+        // container instead.
+        let group: URL? = nil
+        #else
         let group = FileManager.default.containerURL(forSecurityApplicationGroupIdentifier: appGroupID)
+        #endif
         // Spelled out rather than taken from ModelConfiguration: once the app has the App Group entitlement,
         // SwiftData's default location is in the group, not where M1 kept the store.
         return try await StoreMove.openInBackground(

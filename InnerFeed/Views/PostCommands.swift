@@ -10,13 +10,21 @@ struct PostCommands {
     var isComposing: Bool
     /// A text field in the window has focus.
     var isEditingText: Bool
+    /// The window's Unfinished Deletes sheet is up.
+    var isShowingUnfinishedDeletes: Bool
+    /// A post is waiting in Unfinished Deletes.
+    var hasUnfinishedDeletes: Bool
     var edit: () -> Void
     var setKind: (PostKind) -> Void
     var toggleStar: () -> Void
     var delete: () -> Void
+    var openUnfinishedDeletes: () -> Void
 
     var state: PostMenuState {
-        PostMenuState(hasSelection: id != nil, isComposing: isComposing, isEditingText: isEditingText)
+        PostMenuState(
+            hasSelection: id != nil, isComposing: isComposing, isEditingText: isEditingText,
+            isShowingUnfinishedDeletes: isShowingUnfinishedDeletes, hasUnfinishedDeletes: hasUnfinishedDeletes
+        )
     }
 }
 
@@ -70,6 +78,9 @@ struct InnerFeedCommands: Commands {
             Button("Delete") { post?.delete() }
                 .keyboardShortcut(.delete, modifiers: .command)
                 .disabled(!state.canDelete)
+            Divider()
+            Button("Unfinished Deletes…") { post?.openUnfinishedDeletes() }
+                .disabled(!state.canOpenUnfinishedDeletes)
         }
     }
 

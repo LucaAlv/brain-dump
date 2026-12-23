@@ -59,21 +59,6 @@ nonisolated enum StoreSync: Equatable, Sendable {
     }
 }
 
-extension StoreSync {
-    /// Kept for the app's lifetime.
-    @MainActor private static var refresher: StoreSyncRefresher?
-
-    /// Starts logging how sync goes and, in a build that syncs, asking CloudKit for changes while the app
-    /// is on screen. Call once, at launch.
-    @MainActor static func startWatching() {
-        StoreSyncLog.start()
-        guard current == .cloudKit else { return }
-        let refresher = StoreSyncRefresher()
-        refresher.start()
-        self.refresher = refresher
-    }
-}
-
 /// Logs how CloudKit sync goes, which nothing in the app shows: whether the build syncs, a setup that
 /// worked, and each import and export that failed, with its error's codes (never its records).
 nonisolated enum StoreSyncLog {

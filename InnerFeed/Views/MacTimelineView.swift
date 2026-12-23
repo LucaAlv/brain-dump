@@ -8,6 +8,8 @@ struct MacTimelineView: View {
     let posts: [Post]
     /// The posts in Unfinished Deletes.
     let strandedPosts: [Post]
+    /// Looks at their age again.
+    let recheckAge: () -> Void
     let window: UUID
     @Binding var composing: Bool
 
@@ -56,7 +58,9 @@ struct MacTimelineView: View {
                         .frame(minWidth: MacLayout.composerMinSize.width, minHeight: MacLayout.composerMinSize.height)
                 case .unfinishedDeletes:
                     NavigationStack {
-                        UnfinishedDeletesView(posts: strandedPosts, window: window, onRestore: { restored = $0 })
+                        UnfinishedDeletesView(
+                            posts: strandedPosts, window: window, recheckAge: recheckAge, onRestore: { restored = $0 }
+                        )
                     }
                     .frame(
                         minWidth: MacLayout.unfinishedDeletesMinSize.width,

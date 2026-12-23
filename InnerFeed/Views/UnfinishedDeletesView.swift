@@ -11,6 +11,8 @@ struct UnfinishedDeletesView: View {
     let posts: [Post]
     /// The window this list belongs to, for the router.
     let window: UUID
+    /// Called when an action did nothing because its post is no longer stranded, so its row leaves.
+    let recheckAge: () -> Void
     /// Called with the fresh copy's id after a restore.
     var onRestore: (UUID) -> Void = { _ in }
 
@@ -125,7 +127,7 @@ struct UnfinishedDeletesView: View {
         let date = post.createdAt
         restoredDate = nil
         do {
-            guard let id = try Post.restoreStranded(post.id, now: .now, in: context) else { return }
+            guard let id = try Post.restoreStranded(post.id, now: .now, in: context) else { return recheckAge() }
             restoredDate = date
             AccessibilityNotification.Announcement(Self.restoredText(date)).post()
             onRestore(id)
@@ -139,7 +141,7 @@ struct UnfinishedDeletesView: View {
     private func delete(_ post: Post) {
         restoredDate = nil
         do {
-            try Post.deleteStranded(post.id, now: .now, in: context)
+            if try !Post.deleteStranded(post.id, now: .now, in: context) { recheckAge() }
         } catch {
             AppLog.failure(AppLog.save, "deleteStranded", reason: "saveFailed", error: error)
             failure = .delete

@@ -6,8 +6,8 @@ struct TimelineView: View {
     @Environment(\.modelContext) private var context
     @Query(filter: Post.visiblePredicate, sort: \Post.createdAt, order: .reverse) private var posts: [Post]
     @Query(filter: Post.hiddenPredicate) private var hiddenPosts: [Post]
-    /// When the hidden posts' age was last checked for Unfinished Deletes. Nil until the launch sweep is
-    /// done, so what this install is about to delete never shows up there.
+    /// Set to look at the hidden posts' age again for Unfinished Deletes, which time alone doesn't do. Nil
+    /// until the launch sweep is done, so what this install is about to delete never shows up there.
     @State private var checkedAt: Date?
     @State private var undoDelete = UndoDelete()
     @Environment(ComposerRouter.self) private var router
@@ -34,28 +34,29 @@ struct TimelineView: View {
         .onChange(of: scenePhase) { _, phase in
             if phase == .active { recheckAge() }
         }
-        // In an app left open for over a day, a new delete would look a day ahead of the last check.
-        .onChange(of: hiddenPosts.map(\.id)) { recheckAge() }
         .task {
             try? Post.sweepDeletions(now: .now, install: InstallID.current, in: context)
             checkedAt = .now
         }
     }
 
-    /// The posts in Unfinished Deletes.
+    /// The posts in Unfinished Deletes, by the time now, as its actions judge them. By the last check, an
+    /// app left open for over a day would take a new delete for one a day ahead.
     private var strandedPosts: [Post] {
-        checkedAt.map { Post.stranded(hiddenPosts, now: $0) } ?? []
+        checkedAt == nil ? [] : Post.stranded(hiddenPosts, now: .now)
     }
 
-    /// On each return to the app, so a request that has crossed the day meanwhile shows up, and whenever a
-    /// post is hidden or settled.
+    /// On each return to the app, so a request that has crossed the day meanwhile shows up, and when an
+    /// action finds its post no longer stranded, so the row leaves.
     private func recheckAge() {
         if checkedAt != nil { checkedAt = .now }
     }
 
     #if os(macOS)
     private var layout: some View {
-        MacTimelineView(posts: posts, strandedPosts: strandedPosts, window: window, composing: composing)
+        MacTimelineView(
+            posts: posts, strandedPosts: strandedPosts, recheckAge: recheckAge, window: window, composing: composing
+        )
     }
     #else
     private var layout: some View {
@@ -74,7 +75,7 @@ struct TimelineView: View {
             .navigationTitle("Inner Feed")
             .navigationDestination(for: UUID.self) { PostDetailView(id: $0) }
             .navigationDestination(for: UnfinishedDeletesRoute.self) { _ in
-                UnfinishedDeletesView(posts: strandedPosts, window: window)
+                UnfinishedDeletesView(posts: strandedPosts, window: window, recheckAge: recheckAge)
             }
             .toolbar {
                 if !strandedPosts.isEmpty {

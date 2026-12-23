@@ -26,7 +26,7 @@ final class Post {
     /// Set while the delete can still be undone; the post is hidden from then on.
     var deletionRequestedAt: Date?
     /// The install of the app that asked for the delete (`InstallID`), the only one that deletes the post
-    /// early. Nil for a request made before requests named their install.
+    /// by itself. Nil for a request made before requests named their install.
     var deletionRequestedBy: String?
     @Relationship(deleteRule: .cascade, inverse: \PostEvent.post) var events: [PostEvent]? = []
     @Relationship(deleteRule: .cascade, inverse: \Attachment.post) var attachments: [Attachment]? = []
@@ -146,10 +146,11 @@ extension Post {
     }
 
     /// Hides the post. The request syncs, so the post is hidden on every device. Only `install`, the one
-    /// asking, deletes it early: the window that asked once the undo window has passed (`finishDeletions`),
-    /// or this install's next `sweepDeletions` if the app was closed first. Another device can't tell
-    /// whether the delete was undone, so it never deletes the post: it stays hidden there until this
-    /// install's delete, or its undo, arrives.
+    /// asking, deletes it by itself: the window that asked once the undo window has passed
+    /// (`finishDeletions`), or this install's next `sweepDeletions` if the app was closed first. Another
+    /// device can't tell whether the delete was undone, so it leaves the post hidden until this install's
+    /// delete, or its undo, arrives. If neither has after `strandedAfter`, the person can settle it on any
+    /// device (`deleteStranded`, `restoreStranded`).
     func requestDeletion(now: Date, by install: String, in context: ModelContext) throws {
         deletionRequestedAt = now
         deletionRequestedBy = install
@@ -171,6 +172,9 @@ extension Post {
 
     /// How long a delete can be undone.
     static let undoWindow: TimeInterval = 5
+
+    /// How old a delete request is before the person may finish or undo it on any device (`stranded`).
+    static let strandedAfter: TimeInterval = 24 * 60 * 60
 
     /// Deletes, with their history and photos, those of the posts with these ids whose undo window has passed
     /// by `now`, and returns the ids of those still inside it. For the window that asked for the deletes: it

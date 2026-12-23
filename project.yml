@@ -69,6 +69,9 @@ targets:
       # (CI, CODE_SIGNING_ALLOWED=NO) has no WidgetKit controls.
       - target: InnerFeedWidgets
         destinationFilters: [iOS]
+      # Saves what other apps share. iPhone and iPad only: the Mac is for reading and the sift (SPEC.md).
+      - target: InnerFeedShare
+        destinationFilters: [iOS]
     scheme:
       testTargets: [InnerFeedTests]
   # The lock-screen widget and Control Center control that open the composer. Static: they never
@@ -91,6 +94,59 @@ targets:
         PRODUCT_BUNDLE_IDENTIFIER: de.lucaveh.InnerFeed.Widgets
         INFOPLIST_KEY_CFBundleDisplayName: Inner Feed
         GENERATE_INFOPLIST_FILE: YES
+        TARGETED_DEVICE_FAMILY: "1,2"
+        CODE_SIGN_STYLE: Automatic
+        SKIP_INSTALL: YES
+  # The share sheet's "Inner Feed": saves a photo, link or text from another app as a post. It opens the
+  # app's store in the App Group (`InnerFeedStore.openForExtension()`) and never syncs, so it has no iCloud
+  # entitlement. Its code comes in by file: a file in `InnerFeed/` that needs the app (`StoreSyncRefresh`
+  # uses `UIApplication.shared`) can't compile in an extension.
+  InnerFeedShare:
+    type: app-extension
+    platform: iOS
+    sources:
+      - path: InnerFeedShare
+      - path: InnerFeed/Assets.xcassets
+      - path: InnerFeed/Models/Attachment.swift
+      - path: InnerFeed/Models/InnerFeedStore.swift
+      - path: InnerFeed/Models/Post.swift
+      - path: InnerFeed/Models/PostEvent.swift
+      - path: InnerFeed/Support/AppLog.swift
+      - path: InnerFeed/Support/PreparedPhoto.swift
+      - path: InnerFeed/Support/SharedContent.swift
+      - path: InnerFeed/Support/SharedContentLoader.swift
+      - path: InnerFeed/Support/StoreMove.swift
+      - path: InnerFeed/Support/StoreSync.swift
+      - path: InnerFeed/Views/Thumbnail.swift
+    info:
+      path: InnerFeedShare/Info.plist
+      properties:
+        CFBundleDisplayName: Inner Feed
+        CFBundleShortVersionString: $(MARKETING_VERSION)
+        CFBundleVersion: $(CURRENT_PROJECT_VERSION)
+        NSExtension:
+          NSExtensionPointIdentifier: com.apple.share-services
+          NSExtensionPrincipalClass: $(PRODUCT_MODULE_NAME).ShareViewController
+          NSExtensionAttributes:
+            NSExtensionActivationRule:
+              # Version 1 offers Inner Feed only when it can take everything shared, so a photo shared with a
+              # video isn't half-saved. More than 4 photos are offered: the sheet says which it saves.
+              NSExtensionActivationDictionaryVersion: 1
+              NSExtensionActivationSupportsImageWithMaxCount: 100
+              NSExtensionActivationSupportsWebURLWithMaxCount: 1
+              NSExtensionActivationSupportsWebPageWithMaxCount: 1
+              NSExtensionActivationSupportsText: true
+    entitlements:
+      path: InnerFeedShare/InnerFeedShare.entitlements
+      properties:
+        com.apple.security.application-groups:
+          - group.de.lucaveh.InnerFeed
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: de.lucaveh.InnerFeed.Share
+        GENERATE_INFOPLIST_FILE: YES
+        APPLICATION_EXTENSION_API_ONLY: YES
+        ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME: AccentColor
         TARGETED_DEVICE_FAMILY: "1,2"
         CODE_SIGN_STYLE: Automatic
         SKIP_INSTALL: YES

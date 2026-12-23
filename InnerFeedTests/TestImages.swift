@@ -21,6 +21,18 @@ enum TestImages {
         return data as Data
     }
 
+    /// A solid-colour JPEG of the given stored size, as a camera writes it: `orientation` says how to turn it
+    /// upright (6 is a photo taken in portrait).
+    static func jpeg(width: Int, height: Int, orientation: CGImagePropertyOrientation = .up) throws -> Data {
+        let source = try #require(CGImageSourceCreateWithData(try png(width: width, height: height) as CFData, nil))
+        let data = NSMutableData()
+        let destination = try #require(CGImageDestinationCreateWithData(data, UTType.jpeg.identifier as CFString, 1, nil))
+        let properties = [kCGImagePropertyOrientation: orientation.rawValue] as CFDictionary
+        CGImageDestinationAddImageFromSource(destination, source, 0, properties)
+        #expect(CGImageDestinationFinalize(destination))
+        return data as Data
+    }
+
     /// A photo of random pixels. JPEG can't compress noise, so it is large enough for SwiftData to store it
     /// outside the database, as it does with real photos.
     static func noisyPhoto(width: Int, height: Int) throws -> PreparedPhoto {

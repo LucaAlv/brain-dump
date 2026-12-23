@@ -56,7 +56,7 @@ Every entry point opens the same composer with the keyboard already up, or saves
 | --- | --- | --- |
 | Lock-screen widget | Opens the composer | Under 5 s to saved |
 | Control Center control, Action Button | Opens the composer through an App Intent | Under 5 s |
-| Share sheet extension | Saves a photo, link or text selection as a post, with an optional note | Under 5 s |
+| Share sheet extension (iPhone and iPad) | Saves up to 4 photos, a link or a text selection as a post, with an optional note above it | Under 5 s |
 | Siri and Shortcuts ("Post to Inner Feed") | Saves dictated text without opening the app | Under 10 s |
 | Mac global shortcut | Opens a small floating composer | Under 5 s |
 | Compose button in the app | Opens the composer from the timeline | No target |
@@ -172,8 +172,9 @@ A native SwiftUI app for iPhone and Mac with no server: SwiftData stores posts o
 
 - `project.yml`: targets and build settings. `InnerFeed.xcodeproj` is generated from it.
 - `InnerFeed/`: the app, iOS and macOS. `Models/` holds the SwiftData models and their operations, `Support/` plain helpers, `Views/` SwiftUI.
+- `InnerFeedShare/`: the share extension's sheet. It compiles the files it needs from `InnerFeed/`, writes to the App Group store and never syncs.
 - `InnerFeedTests/`: a test bundle with no host app. It compiles `Models/` and `Support/` directly, so tests run on macOS in seconds.
-- Later: `InnerFeedWidgets` (M2), `InnerFeedShare` (M2), `FeedEngine` under `InnerFeed/Feed/` (M3).
+- Later: `InnerFeedWidgets` (M2), `FeedEngine` under `InnerFeed/Feed/` (M3).
 
 **Testing.** Test-first throughout. FeedEngine gets exhaustive unit tests: weights, cooldown, spacing schedule, variety caps, and identical draws for the same seed. Model operations are tested against an in-memory container. One UI test covers the capture path end to end.
 

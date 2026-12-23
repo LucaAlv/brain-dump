@@ -83,6 +83,10 @@ extension Post {
 
     /// Saves a new post with its text trimmed and up to `maxPhotos` photos. Returns nil, saving nothing,
     /// when there is neither text nor a photo.
+    ///
+    /// Saves in a context of its own and returns the post from `context`. A save that throws leaves the post
+    /// pending where it was inserted; in `context` it would be saved later, beside the one a retry makes, and
+    /// neither deleting it nor `rollback()` reliably takes it out again.
     @discardableResult
     static func create(
         text: String,
@@ -94,14 +98,16 @@ extension Post {
     ) throws -> Post? {
         let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty || !photos.isEmpty else { return nil }
+        let ownContext = ModelContext(context.container)
+        ownContext.autosaveEnabled = false
         let post = Post(text: trimmed, now: now)
         post.kind = kind
         post.isStarred = isStarred
-        context.insert(post)
+        ownContext.insert(post)
         post.events = [PostEvent(.created, date: now)]
         post.attachments = photos.prefix(maxPhotos).enumerated().map { Attachment($1, order: $0) }
-        try context.save()
-        return post
+        try ownContext.save()
+        return context.model(for: post.persistentModelID) as? Post
     }
 
     /// Replaces the text, keeping the earlier wording in history. Creation time never changes.

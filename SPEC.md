@@ -89,6 +89,7 @@ The timeline is the raw record; the evening sift is the two-minute pass where po
 - Tap a post to edit its text, type or star. Edits keep the original creation time.
 - Swipe to star, set a type, or delete. Delete offers undo for 5 seconds.
 - On the Mac, one window shows the timeline as a list beside the selected post. ⌘N opens the composer, and the Post menu acts on the selected post from the keyboard: Edit Text (⌘E), type (⌘1 Idea, ⌘2 Learning, ⌘3 Quote, ⌘0 No type), Star (⌘D) and Delete (⌘⌫). ⌘Z undoes a delete within those 5 seconds.
+- **Unfinished Deletes** lists the posts whose delete is more than a day old and still not carried out, because the device that asked for it never came back. A toolbar button leads there, only while such a post exists; on the Mac, so does Post ▸ Unfinished Deletes…. Each post shows its full text and every photo, with **Restore** and **Delete Now**, which asks first. It is not a trash: a delete that finished is gone.
 
 **Evening sift.** A guided pass over today's posts, meant for after you have written your journal.
 
@@ -153,7 +154,7 @@ Three stored entities. Weights and the daily set are computed, never stored.
 - **The daily draw is a pure function** of posts, events and the date, seeded by the date. iPhone and Mac show the same set without syncing it, and the draw is easy to test.
 - **CloudKit rules for SwiftData:** every attribute optional or defaulted, every relationship optional, no unique constraints. Attribute names, and the raw values stored in `kind`, are CloudKit fields: once the schema is in CloudKit's production environment (the first TestFlight build), they can be added to but never renamed or removed.
 - **Photos** are downscaled to 2048 px on the long edge before saving, and stored as external data so CloudKit syncs them as assets.
-- **Delete** sets `deletionRequestedAt` and `deletionRequestedBy`, a random id for this install of the app that never syncs, and hides the post on every device. Only that install deletes it for real: 5 seconds later, or on its next launch if the app was closed first. Other devices can't tell whether the delete was undone, so they never delete it themselves: the post stays hidden there until that install's delete, or its undo, arrives. Undo clears both fields. The post's events and attachments go with it.
+- **Delete** sets `deletionRequestedAt` and `deletionRequestedBy`, a random id for this install of the app that never syncs, and hides the post on every device. Only that install deletes it for real: 5 seconds later, or on its next launch if the app was closed first. Other devices can't tell whether the delete was undone, so they never delete it by themselves: the post stays hidden there until that install's delete, or its undo, arrives. Undo clears both fields. If neither arrives within a day, the person decides in Unfinished Deletes, on any device. Delete Now deletes the post. Restore saves a fresh copy under a new id, with its own events and attachments, and deletes the old record in the same save, so a late delete from the returning device can't reach the copy. Restore is off while part of the post is visibly missing on this device. The post's events and attachments go with it.
 
 ## Stack and architecture
 

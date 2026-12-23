@@ -12,6 +12,10 @@ nonisolated struct SharedContent: Sendable {
     let photosOffered: Int
     /// How many of the first `Post.maxPhotos` couldn't be read.
     let photosFailed: Int
+    /// Some or all of the shared text couldn't be read.
+    let textFailed: Bool
+    /// The shared link couldn't be read.
+    let linkFailed: Bool
     let text: String?
     /// The linked page's title. It goes on the line above the link.
     let title: String?
@@ -20,21 +24,32 @@ nonisolated struct SharedContent: Sendable {
     /// - Parameter contentText: The share's own text (`NSExtensionItem.attributedContentText`): the page's
     ///   title when a link is shared. Without a link or a text attachment it's the only copy of the text.
     init(photos: [PreparedPhoto] = [], photosOffered: Int = 0, photosFailed: Int = 0,
-         text: String? = nil, link: URL? = nil, contentText: String? = nil) {
+         text: String? = nil, textFailed: Bool = false, link: URL? = nil, linkFailed: Bool = false,
+         contentText: String? = nil) {
         var text = Self.trimmed(text)
         var title = Self.trimmed(contentText)
         var link = link
+        var textFailed = textFailed
         if link == nil {
+            // The share's own text stands in for text that couldn't be read.
+            if text == nil, title != nil { textFailed = false }
             text = text ?? title
             title = nil
         }
         // Shared twice, as text and as a link: the link stays, so its title stays right above it.
         if text == link?.absoluteString { text = nil }
-        if title == text || title == link?.absoluteString { title = nil }
-        if let shared = link, [text, title].contains(where: { Self.mentions(shared, in: $0) }) { link = nil }
+        if Self.words(title) == Self.words(text) || title == link?.absoluteString { title = nil }
+        if let shared = link, [text, title].contains(where: { Self.mentions(shared, in: $0) }) {
+            // The link stays where the text has it, so its title goes above the text, not below the link.
+            text = [title, text].compactMap(\.self).joined(separator: "\n")
+            title = nil
+            link = nil
+        }
         self.photos = photos
         self.photosOffered = photosOffered
         self.photosFailed = photosFailed
+        self.textFailed = textFailed
+        self.linkFailed = linkFailed
         self.text = text
         self.title = title
         self.link = link
@@ -68,6 +83,11 @@ nonisolated struct SharedContent: Sendable {
         return trimmed
     }
 
+    /// The text's words, to compare two texts whatever their spacing and line breaks.
+    private static func words(_ text: String?) -> [Substring]? {
+        text?.split(whereSeparator: \.isWhitespace)
+    }
+
     /// Whether the text holds this very link, not just a longer one that starts with it.
     private static func mentions(_ link: URL, in text: String?) -> Bool {
         guard let text, text.contains(link.absoluteString),
@@ -81,6 +101,22 @@ nonisolated struct SharedContent: Sendable {
 
 /// What the share sheet says when something won't be saved.
 nonisolated extension SharedContent {
+    /// What won't be in the post, or nil when everything will.
+    var message: AttributedString? {
+        let textMessage: AttributedString? = if !textFailed {
+            nil
+        } else if text == nil {
+            AttributedString(localized: "Couldn't add the text.")
+        } else {
+            AttributedString(localized: "Couldn't add some of the text.")
+        }
+        let linkMessage = linkFailed ? AttributedString(localized: "Couldn't add the link.") : nil
+        let messages = [photoMessage, textMessage, linkMessage].compactMap(\.self)
+        guard var message = messages.first else { return nil }
+        for next in messages.dropFirst() { message += " " + next }
+        return message
+    }
+
     /// The photos that won't be in the post, or nil when they all will.
     var photoMessage: AttributedString? {
         let max = Post.maxPhotos

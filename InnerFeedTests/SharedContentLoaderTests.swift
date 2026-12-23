@@ -110,6 +110,47 @@ struct SharedContentLoaderTests {
         #expect(shared.text == "A bold passage.")
     }
 
+    /// A place can come as its name, its link and a contact card; the card's source is not text to keep.
+    @Test func aContactCardBesideTextAndALinkIsLeftOut() async throws {
+        let card = provider(Data("BEGIN:VCARD\nVERSION:3.0\nFN:Café\nEND:VCARD".utf8), as: .vCard)
+        let link = NSItemProvider(object: URL(string: "https://example.com/cafe")! as NSURL)
+        let shared = await SharedContentLoader.load([NSItemProvider(object: "Café" as NSString), card, link], contentText: nil)
+        #expect(shared.postText(note: "") == "Café\n\nhttps://example.com/cafe")
+    }
+
+    @Test(arguments: [UTType.vCard, UTType("com.apple.ical.ics")!])
+    func aContactOrAnEventAloneCannotBePosted(_ type: UTType) async throws {
+        let shared = await SharedContentLoader.load([provider(Data("BEGIN:VCARD\nEND:VCARD".utf8), as: type)], contentText: nil)
+        #expect(!shared.canPost)
+    }
+
+    /// Text can come as UTF-16: with a mark for its byte order, as in a file, or without, in the device's own.
+    @Test func textInUTF16KeepsItsWords() async throws {
+        let marked = try #require("Büro, naïve".data(using: .utf16))
+        let bare = try #require("Büro, naïve".data(using: .utf16LittleEndian))
+        #expect(await SharedContentLoader.load([provider(marked, as: .plainText)], contentText: nil).text == "Büro, naïve")
+        #expect(await SharedContentLoader.load([provider(bare, as: .utf16PlainText)], contentText: nil).text == "Büro, naïve")
+    }
+
+    @Test func unreadableTextBesideAReadablePartIsReported() async throws {
+        let broken = provider(Data([0xC3, 0x28]), as: .utf8PlainText)
+        let good = NSItemProvider(object: "A passage." as NSString)
+        let some = await SharedContentLoader.load([good, broken], contentText: nil)
+        #expect(some.text == "A passage.")
+        #expect(some.textFailed)
+        let html = provider(Data("<p>A passage.</p>".utf8), as: .html)
+        #expect(await SharedContentLoader.load([html, try photo(width: 11)], contentText: nil).textFailed)
+        #expect(await !SharedContentLoader.load([html, good], contentText: nil).textFailed)
+    }
+
+    @Test func anUnreadableLinkBesideAReadablePartIsReported() async throws {
+        let shared = await SharedContentLoader.load(
+            [NSItemProvider(object: "A passage." as NSString), provider(Data(), as: .url)], contentText: nil
+        )
+        #expect(shared.text == "A passage.")
+        #expect(shared.linkFailed)
+    }
+
     @Test func aFileURLAloneIsNotALink() async throws {
         let file = NSItemProvider()
         add(URL(filePath: "/tmp/notes.bin").dataRepresentation, as: .fileURL, to: file)

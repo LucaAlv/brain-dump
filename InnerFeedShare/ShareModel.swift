@@ -46,7 +46,7 @@ final class ShareModel {
     /// The one message about what won't be, or wasn't, saved.
     var message: AttributedString? {
         if case .blocked(let reason) = phase { return reason }
-        return saveFailed ? SharedContent.saveFailed : content.photoMessage
+        return saveFailed ? SharedContent.saveFailed : content.message
     }
 
     /// Opens the store alongside reading the content, so a store that can't be used shows before a note is typed.

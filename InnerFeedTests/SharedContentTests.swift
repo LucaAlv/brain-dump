@@ -66,6 +66,18 @@ struct SharedContentTests {
             == "A page\nhttps://example.com/page")
     }
 
+    /// The link stays where the text has it, so the title goes above the text, never below the link.
+    @Test func theTitleOfALinkInsideTheTextGoesAboveTheText() {
+        #expect(SharedContent(text: "See https://example.com/page", link: page, contentText: "A page").postText(note: "Why")
+            == "Why\n\nA page\nSee https://example.com/page")
+    }
+
+    /// The same passage with its lines broken elsewhere is not a title.
+    @Test func aTitleThatRepeatsTheTextWithOtherSpacingIsLeftOut() {
+        #expect(SharedContent(text: "One.\nTwo.", link: page, contentText: "One. Two.").postText(note: "")
+            == "One.\nTwo.\n\nhttps://example.com/page")
+    }
+
     /// An app may put the passage only in the share's own text, with no attachment for it.
     @Test func textThatCameWithoutAnAttachmentIsKept() {
         #expect(SharedContent(contentText: "A passage.").postText(note: "Why") == "Why\n\nA passage.")
@@ -186,6 +198,25 @@ struct SharedContentTests {
     @Test func whenNoPhotoCouldBeReadNoneIsPromised() throws {
         #expect(try photoMessage(offered: 1, failed: 1) == "Couldn't add 1 photo.")
         #expect(try photoMessage(offered: 6, failed: 4) == "Couldn't add 6 photos.")
+    }
+
+    /// Text or a link that couldn't be read is named before Post is tapped, like a photo.
+    @Test func textOrALinkThatCannotBeReadIsNamed() throws {
+        func message(_ content: SharedContent) -> String? { content.message.map { String($0.characters) } }
+        #expect(message(SharedContent(textFailed: true, link: page)) == "Couldn't add the text.")
+        #expect(message(SharedContent(text: "A passage.", textFailed: true)) == "Couldn't add some of the text.")
+        #expect(message(SharedContent(linkFailed: true, contentText: "A page")) == "Couldn't add the link.")
+        let photos = try ComposerPhotosTests.make(3)
+        #expect(message(SharedContent(photos: photos, photosOffered: 4, photosFailed: 1, textFailed: true))
+            == "Couldn't add 1 photo. The other 3 will be saved. Couldn't add the text.")
+        #expect(message(SharedContent(text: "A passage.", link: page)) == nil)
+    }
+
+    /// The share's own text stands in for the attachment that couldn't be read, so nothing is missing.
+    @Test func theSharesOwnTextReplacesUnreadableText() {
+        let shared = SharedContent(textFailed: true, contentText: "A passage.")
+        #expect(shared.text == "A passage.")
+        #expect(shared.message == nil)
     }
 
     @Test func eachFailureSaysThatNothingWasSaved() {

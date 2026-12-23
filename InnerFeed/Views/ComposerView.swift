@@ -22,7 +22,8 @@ struct ComposerView: View {
     @State private var photos = ComposerPhotos()
     /// Photo loads still running (picker, files, drops). Post waits until there are none.
     @State private var loadsInFlight = 0
-    /// One short note about photos that didn't make it, cleared by the next add or remove.
+    /// One short note about photos that didn't make it, or about a save that failed. Cleared by
+    /// the next add or remove.
     @State private var note: AttributedString?
     @FocusState private var focused: Bool
     #if os(macOS)
@@ -325,11 +326,17 @@ struct ComposerView: View {
     #endif
 
     private func post() {
-        guard let created = (try? Post.create(text: draft, photos: photos.all, kind: kind, isStarred: isStarred, now: .now, in: context)) ?? nil
-        else { return }
-        onPost(created.id)
-        draft = ""
-        dismiss()
+        do {
+            guard let created = try Post.create(text: draft, photos: photos.all, kind: kind, isStarred: isStarred, now: .now, in: context)
+            else { return }
+            onPost(created.id)
+            draft = ""
+            dismiss()
+        } catch {
+            // The draft and photos stay, and the failed post is gone, so tapping Post again saves one post.
+            AppLog.failure(AppLog.save, "createPost", reason: "saveFailed", error: error)
+            note = AttributedString(localized: "Couldn't save the post. Tap Post to try again.")
+        }
     }
 }
 

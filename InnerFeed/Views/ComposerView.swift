@@ -26,6 +26,8 @@ struct ComposerView: View {
     @State private var note: AttributedString?
     @FocusState private var focused: Bool
     #if os(macOS)
+    @State private var selection: TextSelection?
+    @State private var caret = ComposerCaret()
     @State private var choosingFiles = false
     @State private var dropTargeted = false
     #endif
@@ -38,7 +40,7 @@ struct ComposerView: View {
         NavigationStack {
             ScrollView {
                 VStack(alignment: .leading, spacing: 18) {
-                    TextField("What's on your mind?", text: $draft, axis: .vertical)
+                    textField
                         .font(.title3)
                         .lineLimit(4...)
                         .focused($focused)
@@ -75,11 +77,17 @@ struct ComposerView: View {
                 photos.pickerSelectionChanged()
                 Task { await load(items) }
             }
-            .task { focused = true }
+            .task { focusText() }
             // A compose request while the sheet is up (say, from the lock screen) brings the keyboard back.
             .onChange(of: router.lastRequest) { _, request in
-                if request?.window == window { focused = true }
+                if request?.window == window { focusText() }
             }
+            #if os(macOS)
+            // Has to follow the focus: AppKit selects all the text as the field gains it.
+            .onChange(of: focused) { _, focused in
+                if caret.focusChanged(to: focused) { selection = TextSelection(insertionPoint: draft.endIndex) }
+            }
+            #endif
             .onAppear { router.composerAppeared(in: window) }
             .onDisappear { router.composerDisappeared(in: window) }
             #if os(macOS)
@@ -110,6 +118,21 @@ struct ComposerView: View {
             }
             #endif
         }
+    }
+
+    private var textField: some View {
+        #if os(macOS)
+        TextField("What's on your mind?", text: $draft, selection: $selection, axis: .vertical)
+        #else
+        TextField("What's on your mind?", text: $draft, axis: .vertical)
+        #endif
+    }
+
+    private func focusText() {
+        #if os(macOS)
+        caret.focusRequested(alreadyFocused: focused)
+        #endif
+        focused = true
     }
 
     private var photoRow: some View {

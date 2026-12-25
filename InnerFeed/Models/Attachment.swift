@@ -18,4 +18,12 @@ final class Attachment {
         pixelHeight = photo.pixelHeight
         self.order = order
     }
+
+    /// A new record with the same stored bytes, never re-encoded, and the same size and place.
+    init(copying photo: Attachment) {
+        imageData = photo.imageData
+        pixelWidth = photo.pixelWidth
+        pixelHeight = photo.pixelHeight
+        order = photo.order
+    }
 }

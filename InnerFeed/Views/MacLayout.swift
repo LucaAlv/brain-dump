@@ -13,6 +13,7 @@ enum MacLayout {
     static let rowThumbnail: CGFloat = 48
     static let rowLineLimit = 3
     static let composerMinSize = CGSize(width: 520, height: 360)
+    static let unfinishedDeletesMinSize = CGSize(width: 520, height: 480)
     /// How long the window stays blank before it says the store is still opening.
     static let loadingDelay: Duration = .milliseconds(500)
 }

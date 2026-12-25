@@ -6,6 +6,10 @@ import SwiftUI
 /// action on the keyboard, the Post menu and the rows' context menu.
 struct MacTimelineView: View {
     let posts: [Post]
+    /// The posts in Unfinished Deletes.
+    let strandedPosts: [Post]
+    /// Looks at their age again.
+    let recheckAge: () -> Void
     let window: UUID
     @Binding var composing: Bool
 
@@ -18,6 +22,9 @@ struct MacTimelineView: View {
     @State private var editRequest: UUID?
     /// The post just made with ⌘N, to scroll to once the list shows it.
     @State private var scrollTarget: UUID?
+    @State private var sheets = MacSheet()
+    /// The post last restored in Unfinished Deletes, to select once that sheet closes.
+    @State private var restored: UUID?
     @FocusState private var focus: MacFocus?
 
     var body: some View {
@@ -27,6 +34,12 @@ struct MacTimelineView: View {
                     min: MacLayout.listWidth.min, ideal: MacLayout.listWidth.ideal, max: MacLayout.listWidth.max
                 )
                 .toolbar {
+                    if !strandedPosts.isEmpty {
+                        ToolbarItem(placement: .primaryAction) {
+                            Button("Unfinished Deletes", systemImage: "arrow.up.trash") { sheets.openUnfinishedDeletes() }
+                                .help("Unfinished Deletes")
+                        }
+                    }
                     ToolbarItem(placement: .primaryAction) {
                         Button("New Post", systemImage: "square.and.pencil") { router.openComposer(in: window) }
                             .help("New Post (⌘N)")
@@ -36,10 +49,34 @@ struct MacTimelineView: View {
             detailColumn
         }
         .navigationTitle("Inner Feed")
-        // The list keeps the keyboard after the composer closes, so ↓ and the Post shortcuts work at once.
-        .sheet(isPresented: $composing, onDismiss: { focus = .list }) {
-            ComposerView(window: window, onPost: { scrollTarget = $0 })
-                .frame(minWidth: MacLayout.composerMinSize.width, minHeight: MacLayout.composerMinSize.height)
+        // The list keeps the keyboard after the last sheet closes, so ↓ and the Post shortcuts work at once.
+        .sheet(item: sheet, onDismiss: sheetClosed) { sheet in
+            Group {
+                switch sheet {
+                case .composer:
+                    ComposerView(window: window, onPost: { scrollTarget = $0 })
+                        .frame(minWidth: MacLayout.composerMinSize.width, minHeight: MacLayout.composerMinSize.height)
+                case .unfinishedDeletes:
+                    NavigationStack {
+                        UnfinishedDeletesView(
+                            posts: strandedPosts, window: window, recheckAge: recheckAge, onRestore: { restored = $0 }
+                        )
+                    }
+                    .frame(
+                        minWidth: MacLayout.unfinishedDeletesMinSize.width,
+                        minHeight: MacLayout.unfinishedDeletesMinSize.height
+                    )
+                }
+            }
+            .onAppear { sheets.appeared(sheet) }
+        }
+        .onChange(of: router.lastRequest) { _, request in
+            if request?.window == window { sheets.composerRequested() }
+        }
+        .onChange(of: shownSheet) { previous, _ in
+            guard previous == .unfinishedDeletes, let restored else { return }
+            selection = restored
+            self.restored = nil
         }
         .focusedSceneValue(\.postCommands, commands)
         .onChange(of: posts.map(\.id)) { previous, current in
@@ -58,6 +95,22 @@ struct MacTimelineView: View {
                 focus = .list
             }
         }
+    }
+
+    // MARK: sheets
+
+    private var shownSheet: MacSheet.Sheet? { sheets.shown(isComposing: composing) }
+
+    private var sheet: Binding<MacSheet.Sheet?> {
+        Binding(
+            get: { shownSheet },
+            set: { if $0 == nil, sheets.dismissed(isComposing: composing) == .composer { composing = false } }
+        )
+    }
+
+    private func sheetClosed() {
+        sheets.closed()
+        if sheets.listGetsKeyboard(isComposing: composing) { focus = .list }
     }
 
     // MARK: list
@@ -157,10 +210,13 @@ struct MacTimelineView: View {
             isStarred: post?.isStarred ?? false,
             isComposing: composing,
             isEditingText: focus == .editor,
+            isShowingUnfinishedDeletes: shownSheet == .unfinishedDeletes,
+            hasUnfinishedDeletes: !strandedPosts.isEmpty,
             edit: { if let post { edit(post.id) } },
             setKind: { kind in if let post { setKind(kind, of: post) } },
             toggleStar: { if let post { toggleStar(post) } },
-            delete: { if let post { delete(post) } }
+            delete: { if let post { delete(post) } },
+            openUnfinishedDeletes: { sheets.openUnfinishedDeletes() }
         )
     }
 

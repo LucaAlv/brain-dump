@@ -5,9 +5,14 @@ import SwiftUI
 struct TimelineView: View {
     @Environment(\.modelContext) private var context
     @Query(filter: Post.visiblePredicate, sort: \Post.createdAt, order: .reverse) private var posts: [Post]
+    @Query(filter: Post.hiddenPredicate) private var hiddenPosts: [Post]
+    /// Set to look at the hidden posts' age again for Unfinished Deletes, which time alone doesn't do. Nil
+    /// until the launch sweep is done, so what this install is about to delete never shows up there.
+    @State private var checkedAt: Date?
     @State private var undoDelete = UndoDelete()
     @Environment(ComposerRouter.self) private var router
     @Environment(\.appearsActive) private var appearsActive
+    @Environment(\.scenePhase) private var scenePhase
     /// This window's id, so a compose request opens the composer here and not in every window.
     @State private var window = UUID()
 
@@ -17,18 +22,41 @@ struct TimelineView: View {
             .onOpenURL { router.handle($0, in: window) }
             .onAppear { router.windowBecameActive(window) }
             .onChange(of: appearsActive) { _, active in
-                if active { router.windowBecameActive(window) }
+                if active {
+                    router.windowBecameActive(window)
+                    recheckAge()
+                }
         
     }
         .onDisappear { router.windowClosed(window) }
         // Runs after the sheet has seen the flag change, so a retried open reaches it as a new `true`.
         .onChange(of: router.isComposing(in: window)) { router.retryPendingOpen() }
-        .task { try? Post.sweepDeletions(now: .now, install: InstallID.current, in: context) }
+        .onChange(of: scenePhase) { _, phase in
+            if phase == .active { recheckAge() }
+        }
+        .task {
+            try? Post.sweepDeletions(now: .now, install: InstallID.current, in: context)
+            checkedAt = .now
+        }
+    }
+
+    /// The posts in Unfinished Deletes, by the time now, as its actions judge them. By the last check, an
+    /// app left open for over a day would take a new delete for one a day ahead.
+    private var strandedPosts: [Post] {
+        checkedAt == nil ? [] : Post.stranded(hiddenPosts, now: .now)
+    }
+
+    /// On each return to the app, so a request that has crossed the day meanwhile shows up, and when an
+    /// action finds its post no longer stranded, so the row leaves.
+    private func recheckAge() {
+        if checkedAt != nil { checkedAt = .now }
     }
 
     #if os(macOS)
     private var layout: some View {
-        MacTimelineView(posts: posts, window: window, composing: composing)
+        MacTimelineView(
+            posts: posts, strandedPosts: strandedPosts, recheckAge: recheckAge, window: window, composing: composing
+        )
     }
     #else
     private var layout: some View {
@@ -46,6 +74,18 @@ struct TimelineView: View {
             }
             .navigationTitle("Inner Feed")
             .navigationDestination(for: UUID.self) { PostDetailView(id: $0) }
+            .navigationDestination(for: UnfinishedDeletesRoute.self) { _ in
+                UnfinishedDeletesView(posts: strandedPosts, window: window, recheckAge: recheckAge)
+            }
+            .toolbar {
+                if !strandedPosts.isEmpty {
+                    ToolbarItem(placement: .topBarTrailing) {
+                        NavigationLink(value: UnfinishedDeletesRoute()) {
+                            Label("Unfinished Deletes", systemImage: "arrow.up.trash")
+                        }
+                    }
+                }
+            }
             .safeAreaInset(edge: .bottom) { bottomBar }
             .sheet(isPresented: composing) { ComposerView(window: window) }
         }

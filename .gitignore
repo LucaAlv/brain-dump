@@ -2,6 +2,7 @@
 InnerFeed.xcodeproj/
 InnerFeed/Info.plist
 InnerFeedWidgets/Info.plist
+InnerFeedShare/Info.plist
 .DS_Store
 xcuserdata/
 build/

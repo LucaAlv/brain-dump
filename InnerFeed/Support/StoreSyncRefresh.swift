@@ -137,3 +137,18 @@ final class StoreSyncRefresher {
         #endif
     }
 }
+
+extension StoreSync {
+    /// Kept for the app's lifetime.
+    @MainActor private static var refresher: StoreSyncRefresher?
+
+    /// Starts logging how sync goes and, in a build that syncs, asking CloudKit for changes while the app
+    /// is on screen. Call once, at launch.
+    @MainActor static func startWatching() {
+        StoreSyncLog.start()
+        guard current == .cloudKit else { return }
+        let refresher = StoreSyncRefresher()
+        refresher.start()
+        self.refresher = refresher
+    }
+}
